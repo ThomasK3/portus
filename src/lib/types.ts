@@ -1,0 +1,71 @@
+export type Source = "t212" | "coinmate" | "manual";
+export type AssetClass = "equity" | "etf" | "crypto";
+export type Side = "buy" | "sell";
+export type Currency = "USD" | "EUR" | "CZK" | "GBP" | "GBX";
+export type LoanStatus = "active" | "repaid" | "default" | "delayed";
+
+export interface Trade {
+  id: string;
+  source: Source;
+  external_id: string | null;
+  symbol: string;
+  asset_class: AssetClass;
+  side: Side;
+  quantity: number;
+  price: number;
+  currency: string;
+  fee: number;
+  fx_rate_czk: number | null;
+  executed_at: string;
+  created_at: string;
+}
+
+export interface FingoodLoan {
+  id: string;
+  project_name: string;
+  borrower: string | null;
+  principal: number;
+  interest_rate: number;
+  invested_at: string;
+  maturity_date: string | null;
+  collateral_type: string | null;
+  status: LoanStatus;
+  note: string | null;
+  created_at: string;
+}
+
+export interface FingoodPayment {
+  id: string;
+  loan_id: string;
+  paid_at: string;
+  principal_amount: number;
+  interest_amount: number;
+}
+
+export interface PortfolioSnapshot {
+  id: string;
+  taken_at: string;
+  total_value_czk: number;
+  t212_value_czk: number;
+  crypto_value_czk: number;
+  fingood_value_czk: number;
+  cash_czk: number;
+  total_cost_basis_czk: number;
+}
+
+export interface QuoteCache {
+  symbol: string;
+  price: number;
+  currency: string;
+  change_pct: number | null;
+  market_cap: number | null;
+  payload: unknown;
+  fetched_at: string;
+}
+
+export interface FxRate {
+  date: string;
+  base: string;
+  quote: string;
+  rate: number;
+}

@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+/* Design system — dark bento (spec §7). */
+@theme {
+  --color-bg: #0a0a0b;
+  --color-card: #141416;
+  --color-card-hover: #191919;
+  --color-border: #232326;
+  --color-muted: #8a8a92;
+  --color-fg: #ededf0;
+  --color-up: #22c55e;
+  --color-down: #ef4444;
+  --color-accent: #6366f1;
+
+  --radius-card: 12px;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+}
+
+/* All numbers use tabular figures so tables don't jitter (spec §7). */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #2a2a2e;
+  border-radius: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
