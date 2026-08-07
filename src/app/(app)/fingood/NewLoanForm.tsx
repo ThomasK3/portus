@@ -8,13 +8,9 @@ export function NewLoanForm() {
         <Label>Název projektu</Label>
         <Input type="text" name="project_name" required />
       </div>
-      <div>
-        <Label>Dlužník</Label>
-        <Input type="text" name="borrower" />
-      </div>
-      <div>
-        <Label>Typ zajištění</Label>
-        <Input type="text" name="collateral_type" />
+      <div className="col-span-2">
+        <Label>ID projektu</Label>
+        <Input type="text" name="project_id" placeholder="např. FG-2026-014" />
       </div>
       <div>
         <Label>Jistina (CZK)</Label>
@@ -29,8 +25,8 @@ export function NewLoanForm() {
         <Input type="date" name="invested_at" required />
       </div>
       <div>
-        <Label>Splatnost</Label>
-        <Input type="date" name="maturity_date" />
+        <Label>Splatnost (měsíců)</Label>
+        <Input type="number" name="term_months" step="1" min="1" required />
       </div>
       <div className="col-span-2">
         <Label>Stav</Label>

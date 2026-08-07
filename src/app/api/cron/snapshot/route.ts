@@ -32,6 +32,8 @@ export async function GET(request: NextRequest) {
       t212_value_czk: totals.t212ValueCzk,
       crypto_value_czk: totals.cryptoValueCzk,
       fingood_value_czk: totals.fingoodValueCzk,
+      metals_value_czk: totals.metalsValueCzk,
+      real_estate_value_czk: totals.realEstateValueCzk,
       cash_czk: cashCzk,
       total_cost_basis_czk: totalCostBasisCzk,
     };

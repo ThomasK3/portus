@@ -38,16 +38,16 @@ Users → *Add user* (email + heslo). Tím se přihlásíš na `/login`.
 
 | Zdroj | Env | Oprávnění |
 |---|---|---|
-| Trading 212 | `T212_API_KEY` | **jen read** (account, portfolio, history) — ne order |
+| Trading 212 | `T212_API_KEY` + `T212_API_SECRET` | **jen read** (account, portfolio, history) — ne order |
 | Coinmate | `COINMATE_*` | read-only — **ne** withdrawal |
 | FMP | `FMP_API_KEY` | free tier stačí pro EOD data |
 
 Klíče žijí **jen v env proměnných na serveru**, nikdy jako `NEXT_PUBLIC_*`. `.env.local`
 je v `.gitignore` — zkontroluj to před prvním pushem.
 
-> **Pozn. k Trading 212 auth:** spec §2.1 zmiňuje `Basic base64(KEY:SECRET)`, ale
-> živé T212 public API používá jediný klíč přímo v hlavičce `Authorization`. Klient
-> (`src/lib/t212.ts`) implementuje reálné chování.
+> **Pozn. k Trading 212 auth:** autentizace je HTTP Basic z **key id + secret** —
+> `Authorization: Basic base64(KEY_ID:SECRET)` (spec §2.1, ověřeno: samotné key id
+> vrací 401, dvojice vrací 200). Obě části vygeneruješ v T212 → Settings → API (Beta).
 
 ---
 

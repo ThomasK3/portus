@@ -10,6 +10,10 @@
       "schedule": "0 18 * * *"
     },
     {
+      "path": "/api/sync/coinmate",
+      "schedule": "15 18 * * *"
+    },
+    {
       "path": "/api/cron/snapshot",
       "schedule": "0 20 * * *"
     }

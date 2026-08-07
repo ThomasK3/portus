@@ -23,15 +23,18 @@ export interface Trade {
 export interface FingoodLoan {
   id: string;
   project_name: string;
-  borrower: string | null;
+  project_id: string | null;
   principal: number;
   interest_rate: number;
   invested_at: string;
-  maturity_date: string | null;
-  collateral_type: string | null;
+  term_months: number | null;
   status: LoanStatus;
   note: string | null;
   created_at: string;
+  // Legacy columns, still present in DB but no longer used by the form.
+  borrower?: string | null;
+  maturity_date?: string | null;
+  collateral_type?: string | null;
 }
 
 export interface FingoodPayment {
@@ -40,6 +43,28 @@ export interface FingoodPayment {
   paid_at: string;
   principal_amount: number;
   interest_amount: number;
+}
+
+export type MetalType = "gold" | "silver" | "platinum" | "palladium";
+
+export interface MetalHolding {
+  id: string;
+  metal: MetalType;
+  description: string | null;
+  weight_g: number;
+  purchase_price: number;
+  currency: string;
+  purchased_at: string;
+  note: string | null;
+  created_at: string;
+}
+
+export interface RealEstate {
+  id: string;
+  name: string | null;
+  value_czk: number;
+  note: string | null;
+  created_at: string;
 }
 
 export interface PortfolioSnapshot {

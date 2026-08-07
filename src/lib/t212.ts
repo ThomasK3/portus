@@ -2,13 +2,17 @@ import "server-only";
 
 // Trading 212 public API client (read-only).
 //
-// NOTE ON AUTH: the spec (§2.1) describes `Authorization: Basic base64(KEY:SECRET)`,
-// but the live Trading 212 public API uses a single API key passed directly in the
-// `Authorization` header (no secret, no Basic scheme). This client implements the
-// real behaviour. Generate the key with read-only scopes only (no order permissions).
+// AUTH: HTTP Basic with the API key id + secret — `Authorization: Basic
+// base64(KEY_ID:SECRET)` (spec §2.1, confirmed empirically: this returns 200 while
+// the key id alone returns 401). Generate the key with read-only scopes only (no
+// order permissions).
 
 const BASE = process.env.T212_API_BASE ?? "https://live.trading212.com/api/v0";
 const KEY = process.env.T212_API_KEY;
+const SECRET = process.env.T212_API_SECRET;
+
+const authHeader = () =>
+  "Basic " + Buffer.from(`${KEY}:${SECRET}`).toString("base64");
 
 export interface T212Cash {
   free: number;
@@ -33,24 +37,33 @@ export interface T212Position {
   pieQuantity: number;
 }
 
-export interface T212Order {
-  type: string;
-  id: number;
-  ticker: string;
-  fillPrice: number | null;
-  fillCost: number | null;
-  filledQuantity: number | null;
-  filledValue: number | null;
-  status: string;
-  dateModified: string;
-  dateCreated: string;
-  dateExecuted: string | null;
-  fillType: string | null;
-  orderedQuantity: number | null;
-  orderedValue: number | null;
-  limitPrice: number | null;
-  stopPrice: number | null;
-  taxes: { fillId: string; name: string; quantity: number; timeCharged: string }[];
+// Real /equity/history/orders shape: one item per fill, nested { order, fill }.
+export interface T212HistoryItem {
+  order: {
+    id: number;
+    type: string;
+    ticker: string;
+    status: string; // 'FILLED' | ...
+    side?: "BUY" | "SELL";
+    currency?: string;
+    quantity?: number | null;
+    filledQuantity?: number | null;
+    createdAt: string;
+    instrument?: { ticker: string; name: string; isin: string; currency: string };
+  };
+  fill?: {
+    id: number;
+    quantity: number; // signed: negative = sell
+    price: number;
+    type: string;
+    filledAt: string;
+    walletImpact?: {
+      currency: string;
+      netValue: number;
+      fxRate: number;
+      taxes: { name: string; quantity: number }[];
+    };
+  } | null;
 }
 
 export interface T212Instrument {
@@ -84,10 +97,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * into the DB rather than being called on-demand from the UI.
  */
 async function t212Fetch<T>(path: string, attempt = 0): Promise<T> {
-  if (!KEY) throw new T212Error("T212_API_KEY is not set", 0);
+  if (!KEY || !SECRET) {
+    throw new T212Error("T212_API_KEY / T212_API_SECRET is not set", 0);
+  }
 
   const res = await fetch(`${BASE}${path}`, {
-    headers: { Authorization: KEY },
+    headers: { Authorization: authHeader() },
     cache: "no-store",
   });
 
@@ -120,7 +135,7 @@ export const t212 = {
     if (params?.limit) q.set("limit", String(params.limit));
     if (params?.ticker) q.set("ticker", params.ticker);
     const qs = q.toString();
-    return t212Fetch<{ items: T212Order[]; nextPagePath: string | null }>(
+    return t212Fetch<{ items: T212HistoryItem[]; nextPagePath: string | null }>(
       `/equity/history/orders${qs ? `?${qs}` : ""}`,
     );
   },

@@ -76,9 +76,8 @@ export default async function SettingsPage() {
               <SyncButton endpoint="/api/sync/t212" label="Synchronizovat T212" />
             </div>
             <div className="border-t border-border pt-4">
-              <div className="mb-2 text-sm text-muted">
-                Coinmate sync přibude ve Fázi 1.
-              </div>
+              <div className="mb-2 text-sm">Coinmate (BTC)</div>
+              <SyncButton endpoint="/api/sync/coinmate" label="Synchronizovat Coinmate" />
             </div>
           </div>
         </Card>

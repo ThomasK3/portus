@@ -43,7 +43,9 @@ async function runSync() {
     const meta = new Map<string, T212Instrument>();
     for (const inst of instruments) meta.set(inst.ticker, inst);
 
-    // Current prices → quote_cache (used for live position valuation).
+    // Current holdings → quote_cache. T212's own averagePrice/quantity are the
+    // authoritative source of truth (already correct across splits & FX), so we
+    // stash them in the payload rather than reconstructing avg cost from fills.
     const quoteRows = portfolio.map((p) => {
       const inst = meta.get(p.ticker);
       return {
@@ -52,7 +54,14 @@ async function runSync() {
         currency: inst?.currencyCode ?? "USD",
         change_pct: null,
         market_cap: null,
-        payload: { source: "t212", ticker: p.ticker },
+        payload: {
+          source: "t212",
+          ticker: p.ticker,
+          quantity: p.quantity,
+          avgPrice: p.averagePrice,
+          ppl: p.ppl,
+          assetClass: t212TypeToAssetClass(inst?.type ?? "STOCK"),
+        },
         fetched_at: new Date().toISOString(),
       };
     });
@@ -63,45 +72,56 @@ async function runSync() {
       if (error) throw error;
     }
 
-    // Order history → trades. Paginate through all filled orders.
+    // Order history → trades. Best-effort: positions above are the authoritative
+    // holdings, fills are only the expandable per-buy breakdown. T212 rate-limits
+    // /equity/history/orders very hard, so a failure here must NOT fail the sync.
     const fxRates = await loadFxRates(supabase);
     const tradeRows: Record<string, unknown>[] = [];
-    let cursor: number | undefined;
-    let guard = 0;
+    let historyNote: string | null = null;
+    try {
+      let cursor: number | undefined;
+      let guard = 0;
+      for (;;) {
+        const page = await t212.orders({ cursor, limit: 50 });
+        for (const item of page.items) {
+          const o = item.order;
+          const f = item.fill;
+          if (o.status !== "FILLED" || !f) continue;
 
-    for (;;) {
-      const page = await t212.orders({ cursor, limit: 50 });
-      for (const o of page.items) {
-        const filled = o.filledQuantity ?? o.orderedQuantity ?? 0;
-        const price = o.fillPrice ?? o.limitPrice ?? 0;
-        if (!filled || !price || !o.dateExecuted) continue;
+          const qty = f.quantity ?? o.filledQuantity ?? 0;
+          const price = f.price ?? 0;
+          if (!qty || !price) continue;
 
-        const inst = meta.get(o.ticker);
-        const currency = inst?.currencyCode ?? "USD";
-        const executedAt = o.dateExecuted;
-        const fxRate = fxRateFor(fxRates, currency);
-        const taxes = (o.taxes ?? []).reduce((s, t) => s + (t.quantity ?? 0), 0);
+          const inst = meta.get(o.ticker);
+          const currency = o.currency ?? o.instrument?.currency ?? inst?.currencyCode ?? "USD";
+          const side = o.side ? o.side.toLowerCase() : qty >= 0 ? "buy" : "sell";
+          const executedAt = f.filledAt ?? o.createdAt;
+          const taxes = (f.walletImpact?.taxes ?? []).reduce((s, t) => s + (t.quantity ?? 0), 0);
 
-        tradeRows.push({
-          source: "t212",
-          external_id: String(o.id),
-          symbol: cleanTicker(o.ticker),
-          asset_class: t212TypeToAssetClass(inst?.type ?? "STOCK"),
-          side: filled >= 0 ? "buy" : "sell",
-          quantity: Math.abs(filled),
-          price: Math.abs(price),
-          currency,
-          fee: taxes,
-          fx_rate_czk: fxRate,
-          executed_at: executedAt,
-        });
+          tradeRows.push({
+            source: "t212",
+            external_id: `fill-${f.id}`, // fill id is unique per execution (dedup)
+            symbol: cleanTicker(o.ticker),
+            asset_class: t212TypeToAssetClass(inst?.type ?? "STOCK"),
+            side,
+            quantity: Math.abs(qty),
+            price: Math.abs(price),
+            currency,
+            fee: Math.abs(taxes),
+            fx_rate_czk: fxRateFor(fxRates, currency),
+            executed_at: executedAt,
+          });
+        }
+
+        guard += 1;
+        if (!page.nextPagePath || guard > 100) break;
+        const m = page.nextPagePath.match(/cursor=(\d+)/);
+        cursor = m ? Number(m[1]) : undefined;
+        if (cursor === undefined) break;
       }
-
-      guard += 1;
-      if (!page.nextPagePath || guard > 50) break;
-      const m = page.nextPagePath.match(/cursor=(\d+)/);
-      cursor = m ? Number(m[1]) : undefined;
-      if (cursor === undefined) break;
+    } catch (err) {
+      // Rate-limited or partial — keep whatever we collected and carry on.
+      historyNote = `historie částečná: ${err instanceof Error ? err.message : String(err)}`;
     }
 
     if (tradeRows.length) {
@@ -115,7 +135,7 @@ async function runSync() {
       {
         source: "t212",
         last_synced_at: new Date().toISOString(),
-        last_error: null,
+        last_error: historyNote,
       },
       { onConflict: "source" },
     );
@@ -125,6 +145,7 @@ async function runSync() {
       positions: portfolio.length,
       tradesUpserted: tradeRows.length,
       freeCash: cash.free,
+      historyNote,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

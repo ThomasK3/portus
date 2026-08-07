@@ -1,52 +1,63 @@
-import type { FingoodLoan, FingoodPayment } from "./types";
-import { xirr, type CashFlow } from "./xirr";
+import type { FingoodLoan } from "./types";
 
-// Fingood P2B loans are modeled as loans, NOT as assets with a market price
-// (spec §2.3). There is no "current price", so there is no unrealized %. The
-// return metric is XIRR over the actual cash flows.
+// Fingood P2B loans (revised model). Everything is derived automatically from the
+// loan parameters — principal, interest rate p.a., start date and term in months —
+// no manual payment entry. Modeled as a bullet loan: monthly interest accrues and
+// the principal returns at maturity (spec §2.3: a loan, not a priced asset).
 
 export interface LoanMetrics {
-  loanId: string;
-  repaidPrincipal: number;
-  receivedInterest: number;
-  remainingExposure: number; // principal still outstanding (CZK)
-  xirr: number | null; // annualised money-weighted return, decimal
+  monthsElapsed: number; // capped at term
+  termMonths: number;
+  monthlyInterest: number; // CZK
+  receivedInterest: number; // CZK, auto-derived
+  expectedTotalInterest: number; // CZK over the full term
+  repaidPrincipal: number; // CZK
+  remainingExposure: number; // CZK
+  maturityDate: Date | null;
+  progressPct: number; // 0..100
 }
 
-export function loanMetrics(loan: FingoodLoan, payments: FingoodPayment[]): LoanMetrics {
-  const repaidPrincipal = payments.reduce((s, p) => s + p.principal_amount, 0);
-  const receivedInterest = payments.reduce((s, p) => s + p.interest_amount, 0);
-  const remainingExposure = Math.max(0, loan.principal - repaidPrincipal);
+/** Whole months elapsed between two dates (not counting a partial final month). */
+export function monthsBetween(from: Date, to: Date): number {
+  let months = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+  if (to.getDate() < from.getDate()) months -= 1;
+  return Math.max(0, months);
+}
 
-  // Cash flows: principal out at investment (negative), each payment in (positive).
-  const flows: CashFlow[] = [
-    { date: new Date(loan.invested_at), amount: -loan.principal },
-    ...payments.map((p) => ({
-      date: new Date(p.paid_at),
-      amount: p.principal_amount + p.interest_amount,
-    })),
-  ];
-  // For an active loan, treat the still-outstanding principal as a final inflow
-  // today so the rate reflects money still at work rather than a loss.
-  if (loan.status === "active" && remainingExposure > 0) {
-    flows.push({ date: new Date(), amount: remainingExposure });
-  }
+function addMonths(d: Date, months: number): Date {
+  const r = new Date(d);
+  r.setMonth(r.getMonth() + months);
+  return r;
+}
+
+export function loanMetrics(loan: FingoodLoan, now: Date = new Date()): LoanMetrics {
+  const term = loan.term_months ?? 0;
+  const invested = new Date(loan.invested_at);
+  const elapsedRaw = monthsBetween(invested, now);
+  const monthsElapsed = term > 0 ? Math.min(elapsedRaw, term) : elapsedRaw;
+
+  const monthlyInterest = (loan.principal * (loan.interest_rate / 100)) / 12;
+  // 'repaid' → whole term received & principal returned; otherwise accrue by elapsed.
+  const effectiveMonths = loan.status === "repaid" ? term : monthsElapsed;
+  const receivedInterest = monthlyInterest * effectiveMonths;
+  const expectedTotalInterest = monthlyInterest * term;
+  const repaidPrincipal = loan.status === "repaid" ? loan.principal : 0;
+  const remainingExposure = loan.principal - repaidPrincipal;
 
   return {
-    loanId: loan.id,
-    repaidPrincipal,
+    monthsElapsed,
+    termMonths: term,
+    monthlyInterest,
     receivedInterest,
+    expectedTotalInterest,
+    repaidPrincipal,
     remainingExposure,
-    xirr: xirr(flows),
+    maturityDate: term > 0 ? addMonths(invested, term) : null,
+    progressPct: term > 0 ? Math.min(100, (monthsElapsed / term) * 100) : 0,
   };
 }
 
 /** Portfolio value contribution of Fingood = outstanding principal (CZK). */
-export function fingoodValueCzk(loans: FingoodLoan[], payments: FingoodPayment[]): number {
-  return loans.reduce((sum, loan) => {
-    const paid = payments
-      .filter((p) => p.loan_id === loan.id)
-      .reduce((s, p) => s + p.principal_amount, 0);
-    return sum + Math.max(0, loan.principal - paid);
-  }, 0);
+export function fingoodValueCzk(loans: FingoodLoan[], now: Date = new Date()): number {
+  return loans.reduce((sum, loan) => sum + loanMetrics(loan, now).remainingExposure, 0);
 }

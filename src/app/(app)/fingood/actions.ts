@@ -9,34 +9,52 @@ export async function addLoan(formData: FormData) {
   const principal = Number(formData.get("principal"));
   const interest_rate = Number(formData.get("interest_rate"));
   const invested_at = String(formData.get("invested_at"));
+  const term_months = Number(formData.get("term_months"));
   if (!project_name || !principal || !invested_at) return;
 
   await supabase.from("fingood_loans").insert({
     project_name,
-    borrower: String(formData.get("borrower") || "") || null,
+    project_id: String(formData.get("project_id") || "") || null,
     principal,
     interest_rate,
     invested_at,
-    maturity_date: String(formData.get("maturity_date") || "") || null,
-    collateral_type: String(formData.get("collateral_type") || "") || null,
+    term_months: Number.isFinite(term_months) && term_months > 0 ? term_months : null,
     status: String(formData.get("status") || "active"),
   });
   revalidatePath("/fingood");
   revalidatePath("/");
 }
 
-export async function addPayment(formData: FormData) {
+export async function updateLoan(formData: FormData) {
   const supabase = await createClient();
-  const loan_id = String(formData.get("loan_id"));
-  const paid_at = String(formData.get("paid_at"));
-  if (!loan_id || !paid_at) return;
+  const id = String(formData.get("id"));
+  const project_name = String(formData.get("project_name") || "").trim();
+  const principal = Number(formData.get("principal"));
+  const invested_at = String(formData.get("invested_at"));
+  const term_months = Number(formData.get("term_months"));
+  if (!id || !project_name || !principal || !invested_at) return;
 
-  await supabase.from("fingood_payments").insert({
-    loan_id,
-    paid_at,
-    principal_amount: Number(formData.get("principal_amount") || 0),
-    interest_amount: Number(formData.get("interest_amount") || 0),
-  });
+  await supabase
+    .from("fingood_loans")
+    .update({
+      project_name,
+      project_id: String(formData.get("project_id") || "") || null,
+      principal,
+      interest_rate: Number(formData.get("interest_rate")),
+      invested_at,
+      term_months: Number.isFinite(term_months) && term_months > 0 ? term_months : null,
+      status: String(formData.get("status") || "active"),
+    })
+    .eq("id", id);
+  revalidatePath("/fingood");
+  revalidatePath("/");
+}
+
+export async function deleteLoan(formData: FormData) {
+  const supabase = await createClient();
+  const id = String(formData.get("id"));
+  if (!id) return;
+  await supabase.from("fingood_loans").delete().eq("id", id);
   revalidatePath("/fingood");
   revalidatePath("/");
 }

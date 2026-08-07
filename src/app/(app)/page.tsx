@@ -76,6 +76,8 @@ export default async function DashboardPage() {
         <StatCard label="Trading 212" value={fmtMoney(totals.t212ValueCzk)} />
         <StatCard label="Krypto (BTC)" value={fmtMoney(totals.cryptoValueCzk)} />
         <StatCard label="Fingood (expozice)" value={fmtMoney(totals.fingoodValueCzk)} />
+        <StatCard label="Drahé kovy" value={fmtMoney(totals.metalsValueCzk)} />
+        <StatCard label="Nemovitosti" value={fmtMoney(totals.realEstateValueCzk)} />
         <StatCard
           label="Nerealizovaný zisk (akcie)"
           value={fmtMoney(totals.t212ValueCzk - totals.equityCostBasisCzk)}
@@ -99,6 +101,8 @@ export default async function DashboardPage() {
                 { name: "Trading 212", value: totals.t212ValueCzk },
                 { name: "Krypto", value: totals.cryptoValueCzk },
                 { name: "Fingood", value: totals.fingoodValueCzk },
+                { name: "Drahé kovy", value: totals.metalsValueCzk },
+                { name: "Nemovitosti", value: totals.realEstateValueCzk },
               ]}
             />
           </div>
