@@ -26,6 +26,8 @@ const SERIES = [
   { key: "realEstate", label: "Nemovitosti", color: "#EC4899" },
 ] as const;
 
+const TOTAL = { key: "total", label: "Celkem", color: "#F8FAFC" } as const;
+
 const ANNOTATION_COLOR = "#E5E7EB"; // neutral light — not tied to any asset color
 
 type Range = "7d" | "4w" | "6m" | "ytd" | "all";
@@ -291,7 +293,7 @@ export function PortfolioHistoryChart({
             <Tooltip
               contentStyle={{ background: "var(--color-card)", border: "1px solid var(--color-border)", borderRadius: 8 }}
               labelFormatter={(v) => fmtDate(new Date(v as number))}
-              formatter={(v: unknown, name: unknown) => [fmtMoney(Number(v)), SERIES.find((s) => s.key === name)?.label ?? String(name)]} />
+              formatter={(v: unknown, name: unknown) => [fmtMoney(Number(v)), name === "total" ? "Celkem" : SERIES.find((s) => s.key === name)?.label ?? String(name)]} />
 
             {/* persisted annotations — bands only; text lives in the chips below
                 to avoid overlapping/unreadable labels on the chart */}
@@ -319,12 +321,16 @@ export function PortfolioHistoryChart({
                   stroke={s.color} strokeWidth={2} dot={false} connectNulls={false}
                   isAnimationActive={false} />
               ))}
+            {!hidden.has("total") && (
+              <Line type="monotone" dataKey="total" name="total" stroke={TOTAL.color}
+                strokeWidth={2.5} dot={false} isAnimationActive={false} />
+            )}
           </LineChart>
         </ResponsiveContainer>
       )}
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        {SERIES.map((s) => {
+        {[TOTAL, ...SERIES].map((s) => {
           const off = hidden.has(s.key);
           return (
             <button
