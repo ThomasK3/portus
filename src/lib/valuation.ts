@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Trade, FingoodLoan, MetalHolding, RealEstate } from "./types";
+import type { Trade, FingoodLoan, FingoodCashflow, MetalHolding, RealEstate } from "./types";
 import { buildPositions, unrealizedPct, type Position } from "./portfolio";
 import { fingoodValueCzk } from "./fingood";
-import { metalsValueCzk } from "./metals";
+import { metalsMarketCzk, SPOT_SYMBOL } from "./metals";
+import type { MetalType } from "./types";
 import { loadFxRates, toCzk } from "./fx";
+import type { Movement } from "./episodes";
 
 export interface ValuedPosition extends Position {
   currentPrice: number | null;
@@ -11,12 +13,23 @@ export interface ValuedPosition extends Position {
   marketValueCzk: number | null;
   unrealizedPctLocal: number | null;
   unrealizedCzk: number | null;
+  movements: Movement[]; // all buys+sells for this symbol, for holding episodes
+}
+
+function toMovements(trades: Trade[]): Movement[] {
+  return trades.map((t) => ({
+    side: t.side as "buy" | "sell",
+    quantity: t.quantity,
+    price: t.price,
+    executedAt: t.executed_at,
+  }));
 }
 
 export interface PortfolioValuation {
   positions: ValuedPosition[];
   totals: {
     t212ValueCzk: number;
+    t212Ppl: number; // unrealised P/L (authoritative from T212 account)
     cryptoValueCzk: number;
     fingoodValueCzk: number;
     metalsValueCzk: number;
@@ -71,7 +84,7 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
   }
 
   const positions: ValuedPosition[] = [];
-  let t212ValueCzk = 0;
+  let positionsT212Czk = 0;
   let cryptoValueCzk = 0;
   let equityCostBasisCzk = 0;
 
@@ -89,10 +102,11 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
     const costBasisLocal = avgCost * quantity;
     const costBasisCzk = toCzk(costBasisLocal, currency, fxRates);
 
-    t212ValueCzk += marketValueCzk;
+    positionsT212Czk += marketValueCzk;
     equityCostBasisCzk += costBasisCzk;
 
-    const buys = (t212FillsBySymbol.get(symbol) ?? [])
+    const symbolFills = t212FillsBySymbol.get(symbol) ?? [];
+    const buys = symbolFills
       .filter((t) => t.side === "buy")
       .map((t) => ({
         quantity: t.quantity,
@@ -113,6 +127,7 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
       costBasisCzk,
       realizedPnl: 0,
       buys,
+      movements: toMovements(symbolFills),
       currentPrice,
       marketValue,
       marketValueCzk,
@@ -123,6 +138,12 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
 
   // --- Crypto / manual positions reconstructed from trades (FIFO) ---
   const nonT212 = allTrades.filter((t) => t.source !== "t212");
+  const nonT212BySymbol = new Map<string, Trade[]>();
+  for (const t of nonT212) {
+    const arr = nonT212BySymbol.get(t.symbol) ?? [];
+    arr.push(t);
+    nonT212BySymbol.set(t.symbol, arr);
+  }
   for (const pos of buildPositions(nonT212)) {
     if (pos.openQuantity <= 1e-9) continue;
     const quote = quoteMap.get(pos.symbol);
@@ -133,11 +154,12 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
 
     if (marketValueCzk !== null) {
       if (pos.assetClass === "crypto") cryptoValueCzk += marketValueCzk;
-      else t212ValueCzk += marketValueCzk;
+      else positionsT212Czk += marketValueCzk;
     }
 
     positions.push({
       ...pos,
+      movements: toMovements(nonT212BySymbol.get(pos.symbol) ?? []),
       currentPrice,
       marketValue,
       marketValueCzk,
@@ -148,13 +170,36 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
 
   positions.sort((a, b) => (b.marketValueCzk ?? 0) - (a.marketValueCzk ?? 0));
 
-  const [{ data: loans }, { data: metals }, { data: realEstate }] = await Promise.all([
+  const [
+    { data: loans },
+    { data: cashflows },
+    { data: metals },
+    { data: realEstate },
+    { data: account },
+  ] = await Promise.all([
     supabase.from("fingood_loans").select("*"),
+    supabase.from("fingood_cashflows").select("*"),
     supabase.from("metal_holdings").select("*"),
     supabase.from("real_estate").select("*"),
+    supabase.from("t212_account").select("*").maybeSingle(),
   ]);
-  const fingoodCzk = fingoodValueCzk((loans ?? []) as FingoodLoan[]);
-  const metalsCzk = metalsValueCzk((metals ?? []) as MetalHolding[], fxRates);
+
+  // Authoritative T212 account value/P&L when synced; else fall back to positions.
+  const t212ValueCzk = account?.total != null ? Number(account.total) : positionsT212Czk;
+  const t212Ppl =
+    account?.ppl != null ? Number(account.ppl) : positionsT212Czk - equityCostBasisCzk;
+  const fingoodCzk = fingoodValueCzk(
+    (loans ?? []) as FingoodLoan[],
+    (cashflows ?? []) as FingoodCashflow[],
+  );
+
+  // Spot CZK/gram per metal, from quote_cache (populated by /api/cron/metals).
+  const spotPerGram = new Map<MetalType, number>();
+  for (const metal of ["gold", "silver", "platinum", "palladium"] as MetalType[]) {
+    const q = quoteMap.get(SPOT_SYMBOL[metal]);
+    if (q) spotPerGram.set(metal, q.price);
+  }
+  const metalsCzk = metalsMarketCzk((metals ?? []) as MetalHolding[], fxRates, spotPerGram);
   const realEstateCzk = ((realEstate ?? []) as RealEstate[]).reduce(
     (s, r) => s + Number(r.value_czk),
     0,
@@ -164,6 +209,7 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
     positions,
     totals: {
       t212ValueCzk,
+      t212Ppl,
       cryptoValueCzk,
       fingoodValueCzk: fingoodCzk,
       metalsValueCzk: metalsCzk,

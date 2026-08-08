@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Input, Label } from "@/components/forms/Field";
 import { updateRealEstate, deleteRealEstate } from "./actions";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, fmtDate } from "@/lib/format";
 import type { RealEstate } from "@/lib/types";
 
 export function RealEstateCard({ item }: { item: RealEstate }) {
@@ -26,6 +26,10 @@ export function RealEstateCard({ item }: { item: RealEstate }) {
           <div>
             <Label>Hodnota (CZK)</Label>
             <Input type="number" name="value_czk" step="1" defaultValue={item.value_czk} required />
+          </div>
+          <div className="col-span-2">
+            <Label>Datum investice</Label>
+            <Input type="date" name="invested_at" defaultValue={item.invested_at?.slice(0, 10) ?? ""} />
           </div>
           <div className="col-span-2 flex gap-2">
             <button
@@ -52,7 +56,10 @@ export function RealEstateCard({ item }: { item: RealEstate }) {
       <div className="flex items-center justify-between gap-3">
         <div>
           <div className="font-medium">{item.name || "Nemovitost"}</div>
-          <div className="tnum mt-0.5 text-lg font-semibold">{fmtMoney(item.value_czk)}</div>
+          <div className="tnum mt-0.5 text-lg font-semibold sensitive">{fmtMoney(item.value_czk)}</div>
+          {item.invested_at && (
+            <div className="mt-0.5 text-xs text-muted">od {fmtDate(item.invested_at)}</div>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button

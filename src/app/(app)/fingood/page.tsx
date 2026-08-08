@@ -4,11 +4,13 @@ import { PageHeader } from "@/components/PageHeader";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
+import { Input, Label, Select } from "@/components/forms/Field";
 import { NewLoanForm } from "./NewLoanForm";
 import { LoanCard } from "./LoanCard";
-import { loanMetrics } from "@/lib/fingood";
-import { fmtMoney } from "@/lib/format";
-import type { FingoodLoan } from "@/lib/types";
+import { addCashflow, deleteCashflow } from "./actions";
+import { loanMetrics, fingoodSummary } from "@/lib/fingood";
+import { fmtMoney, fmtDate } from "@/lib/format";
+import type { FingoodLoan, FingoodCashflow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -23,30 +25,38 @@ export default async function FingoodPage() {
   }
 
   const supabase = await createClient();
-  const { data: loansData } = await supabase
-    .from("fingood_loans")
-    .select("*")
-    .order("invested_at", { ascending: false });
+  const [{ data: loansData }, { data: cashflowData }] = await Promise.all([
+    supabase.from("fingood_loans").select("*").order("invested_at", { ascending: false }),
+    supabase.from("fingood_cashflows").select("*").order("occurred_at", { ascending: false }),
+  ]);
 
   const loans = (loansData ?? []) as FingoodLoan[];
+  const cashflows = (cashflowData ?? []) as FingoodCashflow[];
+  const summary = fingoodSummary(loans, cashflows);
   const metrics = loans.map((l) => ({ loan: l, m: loanMetrics(l) }));
-
-  const totalPrincipal = loans.reduce((s, l) => s + l.principal, 0);
-  const totalReceivedInterest = metrics.reduce((s, x) => s + x.m.receivedInterest, 0);
-  const totalExposure = metrics.reduce((s, x) => s + x.m.remainingExposure, 0);
 
   return (
     <>
       <PageHeader
         title="Fingood"
-        subtitle="P2B půjčky — úrok a splátky se dopočítávají automaticky z jistiny, sazby p.a. a počtu měsíců od data investice."
+        subtitle="Hodnota = vklady + přijatý úrok − výběry. Reinvestovaná jistina není nový kapitál. Půjčky se po doběhnutí termínu automaticky přepnou na splaceno."
         iconSymbol="fingood"
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Investovaná jistina" value={fmtMoney(totalPrincipal)} accent />
-        <StatCard label="Přijatý úrok (dopočet)" value={fmtMoney(totalReceivedInterest)} />
-        <StatCard label="Zbývající expozice" value={fmtMoney(totalExposure)} />
+        <StatCard label="Celková hodnota" value={fmtMoney(summary.totalValue)} accent />
+        <StatCard label="Aktivní expozice" value={fmtMoney(summary.activeExposure)} />
+        <StatCard
+          label="Volná hotovost"
+          value={fmtMoney(summary.freeCash)}
+          sub={summary.freeCash < 0 ? "Zkontroluj vklady — chybí záznam?" : "nezainvestováno"}
+        />
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard label="Vklady (kapitál)" value={fmtMoney(summary.deposits)} />
+        <StatCard label="Přijatý úrok (dopočet)" value={fmtMoney(summary.interestReceived)} />
+        <StatCard label="Výběry" value={fmtMoney(summary.withdrawals)} />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -68,17 +78,87 @@ export default async function FingoodPage() {
                 remainingExposure: m.remainingExposure,
                 maturityDate: m.maturityDate ? m.maturityDate.toISOString() : null,
                 progressPct: m.progressPct,
+                status: m.status,
+                autoRepaid: m.autoRepaid,
               }}
             />
           ))}
         </div>
 
-        <Card>
-          <CardLabel>Nová půjčka</CardLabel>
-          <div className="mt-4">
-            <NewLoanForm />
-          </div>
-        </Card>
+        <div className="space-y-4">
+          <Card>
+            <CardLabel>Nová půjčka</CardLabel>
+            <div className="mt-4">
+              <NewLoanForm />
+            </div>
+          </Card>
+
+          <Card>
+            <CardLabel>Vklad / výběr</CardLabel>
+            <p className="mb-3 mt-1 text-xs text-muted">
+              Jen reálné převody z/na banku. Reinvestici vrácené jistiny nezadávej.
+            </p>
+            <form action={addCashflow} className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Typ</Label>
+                <Select name="kind" defaultValue="deposit">
+                  <option value="deposit">Vklad</option>
+                  <option value="withdrawal">Výběr</option>
+                </Select>
+              </div>
+              <div>
+                <Label>Datum</Label>
+                <Input type="date" name="occurred_at" required />
+              </div>
+              <div className="col-span-2">
+                <Label>Částka (CZK)</Label>
+                <Input type="number" name="amount" step="0.01" required />
+              </div>
+              <div className="col-span-2">
+                <button
+                  type="submit"
+                  className="w-full rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white"
+                >
+                  Přidat
+                </button>
+              </div>
+            </form>
+
+            {cashflows.length > 0 && (
+              <ul className="mt-4 space-y-2 border-t border-border pt-3 text-sm">
+                {cashflows.slice(0, 8).map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-2">
+                    <span className="text-muted">
+                      {c.kind === "deposit" ? "Vklad" : "Výběr"} · {fmtDate(c.occurred_at)}
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span
+                        className="tnum"
+                        style={{
+                          color:
+                            c.kind === "deposit" ? "var(--color-up)" : "var(--color-down)",
+                        }}
+                      >
+                        {c.kind === "deposit" ? "+" : "−"}
+                        {fmtMoney(c.amount)}
+                      </span>
+                      <form action={deleteCashflow}>
+                        <input type="hidden" name="id" value={c.id} />
+                        <button
+                          type="submit"
+                          className="text-muted hover:text-[var(--color-down)]"
+                          aria-label="Smazat"
+                        >
+                          ✕
+                        </button>
+                      </form>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
     </>
   );

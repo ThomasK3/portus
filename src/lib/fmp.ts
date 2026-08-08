@@ -1,26 +1,51 @@
 import "server-only";
 
-// Financial Modeling Prep client (spec §2.4). Free tier: 250 req/day, EOD US data.
-// Cache aggressively — the caller is responsible for TTLs (quotes 1–5 min,
-// profiles/statements 24h, S&P 500 list weekly). Data is display-licensed for a
-// private, logged-in dashboard only; do not expose publicly.
+// Financial Modeling Prep — "stable" API (the legacy /api/v3 endpoints were retired
+// on 2025-08-31). Query-param style: /stable/<endpoint>?symbol=...&apikey=...
+//
+// Availability depends on the plan. On the free/basic tier these WORK: quote,
+// profile, search-symbol, income/balance/cash-flow statements, ratios-ttm. These
+// are RESTRICTED (paid): sp500-constituent, company-screener, batch-quote,
+// news/stock — so we avoid them and use a curated megacap list instead.
+//
+// Cache aggressively (spec §2.4). Data is display-licensed for a private,
+// logged-in dashboard only; do not expose publicly.
 
-const BASE = "https://financialmodelingprep.com/api/v3";
+const BASE = "https://financialmodelingprep.com/stable";
 const KEY = process.env.FMP_API_KEY;
 
-async function fmp<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+export const TTL = {
+  quote: 300,
+  dashboard: 3_600, // dashboard megacap quotes — conserve the daily call budget
+  profile: 86_400,
+  statement: 86_400,
+  search: 3_600,
+} as const;
+
+async function fmp<T>(
+  endpoint: string,
+  params: Record<string, string> = {},
+  revalidate: number = TTL.quote,
+): Promise<T> {
   if (!KEY) throw new Error("FMP_API_KEY is not set");
   const q = new URLSearchParams({ ...params, apikey: KEY });
-  const res = await fetch(`${BASE}${path}?${q}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`FMP ${path} -> ${res.status}: ${await res.text()}`);
-  return (await res.json()) as T;
+  const res = await fetch(`${BASE}/${endpoint}?${q}`, { next: { revalidate } });
+  const text = await res.text();
+  if (!res.ok || text.startsWith("Restricted") || text.startsWith("Legacy")) {
+    throw new Error(`FMP ${endpoint}: ${res.status} ${text.slice(0, 120)}`);
+  }
+  return JSON.parse(text) as T;
+}
+
+export function isFmpConfigured(): boolean {
+  return Boolean(KEY);
 }
 
 export interface FmpQuote {
   symbol: string;
   name: string;
   price: number;
-  changesPercentage: number;
+  changePercentage: number;
   change: number;
   marketCap: number;
   exchange: string;
@@ -31,51 +56,50 @@ export interface FmpProfile {
   symbol: string;
   companyName: string;
   currency: string;
-  exchangeShortName: string;
+  exchange: string;
   industry: string;
   sector: string;
   country: string;
   description: string;
-  image: string; // company logo (spec §7 asset icon)
+  image: string;
   isEtf: boolean;
   price: number;
-  mktCap: number;
-}
-
-export interface FmpSp500Constituent {
-  symbol: string;
-  name: string;
-  sector: string;
-  subSector: string;
+  marketCap: number;
 }
 
 export interface FmpSearchResult {
   symbol: string;
   name: string;
   currency: string;
-  stockExchange: string;
-  exchangeShortName: string;
+  exchange: string;
+  exchangeFullName: string;
+}
+
+// Public logo CDN — no API call needed (spec §7 asset icon).
+export function fmpLogo(symbol: string): string {
+  return `https://images.financialmodelingprep.com/symbol/${symbol.toUpperCase()}.png`;
 }
 
 export const fmp_ = {
-  quote: (symbols: string | string[]) =>
-    fmp<FmpQuote[]>(`/quote/${Array.isArray(symbols) ? symbols.join(",") : symbols}`),
-  profile: (symbol: string) => fmp<FmpProfile[]>(`/profile/${symbol}`),
-  sp500: () => fmp<FmpSp500Constituent[]>("/sp500_constituent"),
+  quote: (symbol: string, revalidate: number = TTL.quote) =>
+    fmp<FmpQuote[]>("quote", { symbol }, revalidate),
+  profile: (symbol: string) => fmp<FmpProfile[]>("profile", { symbol }, TTL.profile),
   search: (query: string, limit = 20) =>
-    fmp<FmpSearchResult[]>("/search", { query, limit: String(limit) }),
+    fmp<FmpSearchResult[]>("search-symbol", { query, limit: String(limit) }, TTL.search),
   incomeStatement: (symbol: string, limit = 5) =>
-    fmp<Record<string, unknown>[]>(`/income-statement/${symbol}`, { limit: String(limit) }),
+    fmp<Record<string, unknown>[]>("income-statement", { symbol, limit: String(limit) }, TTL.statement),
   balanceSheet: (symbol: string, limit = 5) =>
-    fmp<Record<string, unknown>[]>(`/balance-sheet-statement/${symbol}`, { limit: String(limit) }),
+    fmp<Record<string, unknown>[]>("balance-sheet-statement", { symbol, limit: String(limit) }, TTL.statement),
   cashFlow: (symbol: string, limit = 5) =>
-    fmp<Record<string, unknown>[]>(`/cash-flow-statement/${symbol}`, { limit: String(limit) }),
-  keyMetrics: (symbol: string, limit = 1) =>
-    fmp<Record<string, unknown>[]>(`/key-metrics/${symbol}`, { limit: String(limit) }),
-  ratios: (symbol: string, limit = 1) =>
-    fmp<Record<string, unknown>[]>(`/ratios/${symbol}`, { limit: String(limit) }),
-  news: (symbol: string, limit = 20) =>
-    fmp<Record<string, unknown>[]>("/stock_news", { tickers: symbol, limit: String(limit) }),
-  etfHolder: (symbol: string) => fmp<Record<string, unknown>[]>(`/etf-holder/${symbol}`),
-  etfInfo: (symbol: string) => fmp<Record<string, unknown>[]>(`/etf-info/${symbol}`),
+    fmp<Record<string, unknown>[]>("cash-flow-statement", { symbol, limit: String(limit) }, TTL.statement),
+  ratiosTtm: (symbol: string) =>
+    fmp<Record<string, unknown>[]>("ratios-ttm", { symbol }, TTL.statement),
 };
+
+// Curated large-cap US universe used where the (paid) S&P 500 list / screener
+// aren't available. Quoted individually and ranked by market cap.
+export const MEGACAP_UNIVERSE = [
+  "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "AVGO", "TSLA",
+  "LLY", "JPM", "V", "XOM", "UNH", "MA", "COST", "JNJ", "WMT",
+  "PG", "HD", "ORCL", "NFLX", "AMD",
+];

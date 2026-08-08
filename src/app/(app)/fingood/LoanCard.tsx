@@ -15,6 +15,8 @@ export interface LoanMetricsView {
   remainingExposure: number;
   maturityDate: string | null;
   progressPct: number;
+  status: string; // effective status
+  autoRepaid: boolean;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -119,8 +121,12 @@ export function LoanCard({ loan, m }: { loan: FingoodLoan; m: LoanMetricsView })
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="rounded bg-border/60 px-2 py-1 text-xs text-muted">
-            {STATUS_LABEL[loan.status] ?? loan.status}
+          <span
+            className="rounded bg-border/60 px-2 py-1 text-xs text-muted"
+            title={m.autoRepaid ? "Automaticky splaceno po doběhnutí termínu" : undefined}
+          >
+            {STATUS_LABEL[m.status] ?? m.status}
+            {m.autoRepaid ? " · auto" : ""}
           </span>
           <button
             onClick={() => setEditing(true)}

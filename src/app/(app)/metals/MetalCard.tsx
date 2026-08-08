@@ -2,13 +2,24 @@
 
 import { useState } from "react";
 import { Card } from "@/components/ui/Card";
+import { ChangeBadge } from "@/components/ui/ChangeBadge";
 import { MetalFields } from "./MetalFields";
 import { updateMetal, deleteMetal } from "./actions";
 import { METAL_LABEL, METAL_COLOR } from "@/lib/metals";
 import { fmtMoney, fmtNumber, fmtDate } from "@/lib/format";
 import type { MetalHolding } from "@/lib/types";
 
-export function MetalCard({ holding, valueCzk }: { holding: MetalHolding; valueCzk: number }) {
+export function MetalCard({
+  holding,
+  marketCzk,
+  costCzk,
+  gainPct,
+}: {
+  holding: MetalHolding;
+  marketCzk: number;
+  costCzk: number;
+  gainPct: number | null;
+}) {
   const [editing, setEditing] = useState(false);
 
   if (editing) {
@@ -80,13 +91,19 @@ export function MetalCard({ holding, valueCzk }: { holding: MetalHolding; valueC
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-3 text-sm">
-        <Metric label="Zaplaceno" value={`${fmtNumber(holding.purchase_price)} ${holding.currency}`} />
+      <div className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <Metric label="Zaplaceno" value={fmtMoney(costCzk)} />
         <Metric
           label="Cena / g"
           value={`${fmtNumber(holding.purchase_price / holding.weight_g)} ${holding.currency}`}
         />
-        <Metric label="Hodnota (CZK)" value={fmtMoney(valueCzk)} />
+        <Metric label="Aktuální hodnota" value={fmtMoney(marketCzk)} />
+        <div>
+          <div className="text-xs uppercase tracking-wide text-muted">Zisk</div>
+          <div className="mt-0.5 font-medium">
+            <ChangeBadge pct={gainPct} />
+          </div>
+        </div>
       </div>
     </Card>
   );

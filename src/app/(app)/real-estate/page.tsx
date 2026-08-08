@@ -67,6 +67,10 @@ export default async function RealEstatePage() {
               <Label>Hodnota (CZK)</Label>
               <Input type="number" name="value_czk" step="1" required />
             </div>
+            <div>
+              <Label>Datum investice</Label>
+              <Input type="date" name="invested_at" />
+            </div>
             <button
               type="submit"
               className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white"

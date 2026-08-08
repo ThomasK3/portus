@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { valuePortfolio } from "@/lib/valuation";
 import { isSupabaseConfigured } from "@/lib/config";
@@ -6,10 +7,22 @@ import { StatCard } from "@/components/ui/StatCard";
 import { SetupNotice } from "@/components/SetupNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { ChangeBadge } from "@/components/ui/ChangeBadge";
-import { ValueChart } from "@/components/charts/ValueChart";
+import { PortfolioHistoryChart } from "@/components/charts/PortfolioHistoryChart";
 import { AllocationPie } from "@/components/charts/AllocationPie";
+import { TopSp500 } from "@/components/TopSp500";
+import { AutoSync } from "@/components/AutoSync";
+import { PrivacyToggle } from "@/components/PrivacyToggle";
 import { fmtMoney } from "@/lib/format";
-import type { PortfolioSnapshot } from "@/lib/types";
+import { buildValueHistory } from "@/lib/history";
+import type {
+  PortfolioSnapshot,
+  Trade,
+  MetalHolding,
+  FingoodLoan,
+  FingoodCashflow,
+  RealEstate,
+  ChartAnnotation,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -24,19 +37,49 @@ export default async function DashboardPage() {
   }
 
   const supabase = await createClient();
-  const [valuation, { data: snapshots }] = await Promise.all([
+  const [
+    valuation,
+    { data: snapshots },
+    { data: trades },
+    { data: metals },
+    { data: loans },
+    { data: cashflows },
+    { data: realEstate },
+    { data: annotations },
+    { data: sync },
+  ] = await Promise.all([
     valuePortfolio(supabase),
-    supabase
-      .from("portfolio_snapshots")
-      .select("*")
-      .order("taken_at", { ascending: true }),
+    supabase.from("portfolio_snapshots").select("*").order("taken_at", { ascending: true }),
+    supabase.from("trades").select("*"),
+    supabase.from("metal_holdings").select("*"),
+    supabase.from("fingood_loans").select("*"),
+    supabase.from("fingood_cashflows").select("*"),
+    supabase.from("real_estate").select("*"),
+    supabase.from("chart_annotations").select("*").order("start_date", { ascending: false }),
+    supabase.from("sync_state").select("last_synced_at").eq("source", "t212").maybeSingle(),
   ]);
 
   const { totals, positions } = valuation;
   const snaps = (snapshots ?? []) as PortfolioSnapshot[];
+  const lastSyncedAt = sync?.last_synced_at ?? null;
 
   const total = totals.totalInvestmentsCzk;
-  const chartData = snaps.map((s) => ({ date: s.taken_at, value: s.total_value_czk }));
+  const historyData = buildValueHistory({
+    trades: (trades ?? []) as Trade[],
+    metals: (metals ?? []) as MetalHolding[],
+    loans: (loans ?? []) as FingoodLoan[],
+    cashflows: (cashflows ?? []) as FingoodCashflow[],
+    realEstate: (realEstate ?? []) as RealEstate[],
+    snapshots: snaps,
+    fxRates: valuation.fxRates,
+    current: {
+      t212: totals.t212ValueCzk,
+      crypto: totals.cryptoValueCzk,
+      fingood: totals.fingoodValueCzk,
+      metals: totals.metalsValueCzk,
+      realEstate: totals.realEstateValueCzk,
+    },
+  });
 
   // Day-over-day change from the last two snapshots.
   let changePct: number | null = null;
@@ -55,7 +98,13 @@ export default async function DashboardPage() {
     <>
       <PageHeader
         title="Dashboard"
-        subtitle="Souhrn napříč Trading 212, kryptem a Fingood — vše v CZK."
+        subtitle="Souhrn napříč Trading 212, kryptem, Fingood, kovy a nemovitostmi — vše v CZK."
+        actions={
+          <div className="flex items-center gap-2">
+            <AutoSync lastSyncedAt={lastSyncedAt} />
+            <PrivacyToggle />
+          </div>
+        }
       />
 
       {/* Bento grid */}
@@ -65,6 +114,7 @@ export default async function DashboardPage() {
             label="Celková hodnota investic"
             value={fmtMoney(total)}
             accent
+            sensitive
             sub={
               <span className="flex items-center gap-2">
                 <ChangeBadge pct={changePct} />
@@ -73,22 +123,22 @@ export default async function DashboardPage() {
             }
           />
         </div>
-        <StatCard label="Trading 212" value={fmtMoney(totals.t212ValueCzk)} />
-        <StatCard label="Krypto (BTC)" value={fmtMoney(totals.cryptoValueCzk)} />
-        <StatCard label="Fingood (expozice)" value={fmtMoney(totals.fingoodValueCzk)} />
-        <StatCard label="Drahé kovy" value={fmtMoney(totals.metalsValueCzk)} />
-        <StatCard label="Nemovitosti" value={fmtMoney(totals.realEstateValueCzk)} />
-        <StatCard
-          label="Nerealizovaný zisk (akcie)"
-          value={fmtMoney(totals.t212ValueCzk - totals.equityCostBasisCzk)}
-        />
+        <StatCard label="Trading 212" value={fmtMoney(totals.t212ValueCzk)} sensitive />
+        <StatCard label="Krypto (BTC)" value={fmtMoney(totals.cryptoValueCzk)} sensitive />
+        <StatCard label="Fingood" value={fmtMoney(totals.fingoodValueCzk)} sensitive />
+        <StatCard label="Drahé kovy" value={fmtMoney(totals.metalsValueCzk)} sensitive />
+        <StatCard label="Nemovitosti" value={fmtMoney(totals.realEstateValueCzk)} sensitive />
+        <StatCard label="Nerealizovaný zisk (akcie)" value={fmtMoney(totals.t212Ppl)} sensitive />
       </div>
 
       {/* Value over time */}
       <Card className="mt-4">
         <CardLabel>Hodnota portfolia v čase</CardLabel>
         <div className="mt-3">
-          <ValueChart data={chartData} />
+          <PortfolioHistoryChart
+            data={historyData}
+            annotations={(annotations ?? []) as ChartAnnotation[]}
+          />
         </div>
       </Card>
 
@@ -118,7 +168,7 @@ export default async function DashboardPage() {
               <li key={p.symbol} className="flex items-center justify-between text-sm">
                 <span className="font-medium">{p.symbol}</span>
                 <span className="flex items-center gap-3">
-                  <span className="tnum text-muted">{fmtMoney(p.marketValueCzk ?? 0)}</span>
+                  <span className="tnum sensitive text-muted">{fmtMoney(p.marketValueCzk ?? 0)}</span>
                   <ChangeBadge pct={p.unrealizedPctLocal} />
                 </span>
               </li>
@@ -127,9 +177,18 @@ export default async function DashboardPage() {
         </Card>
       </div>
 
-      <p className="mt-6 text-xs text-muted">
-        Top 15 S&amp;P 500 a market explorer přibydou ve Fázi 2 (viz spec §9).
-      </p>
+      <div className="mt-4">
+        <Suspense
+          fallback={
+            <Card>
+              <CardLabel>Největší US firmy</CardLabel>
+              <p className="mt-3 text-sm text-muted">Načítám tržní data…</p>
+            </Card>
+          }
+        >
+          <TopSp500 />
+        </Suspense>
+      </div>
     </>
   );
 }

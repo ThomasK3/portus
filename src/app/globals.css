@@ -34,6 +34,17 @@ body {
   font-feature-settings: "tnum";
 }
 
+/* Privacy mode — blur my money amounts (not %, not market prices). */
+html[data-privacy="on"] .sensitive {
+  filter: blur(8px);
+  user-select: none;
+  transition: filter 0.12s ease;
+}
+html[data-privacy="on"] .recharts-yAxis,
+html[data-privacy="on"] .recharts-tooltip-wrapper {
+  filter: blur(7px);
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;

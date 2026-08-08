@@ -10,6 +10,7 @@ export async function addRealEstate(formData: FormData) {
   await supabase.from("real_estate").insert({
     name: String(formData.get("name") || "") || null,
     value_czk,
+    invested_at: String(formData.get("invested_at") || "") || null,
   });
   revalidatePath("/real-estate");
   revalidatePath("/");
@@ -22,7 +23,11 @@ export async function updateRealEstate(formData: FormData) {
   if (!id || !value_czk) return;
   await supabase
     .from("real_estate")
-    .update({ name: String(formData.get("name") || "") || null, value_czk })
+    .update({
+      name: String(formData.get("name") || "") || null,
+      value_czk,
+      invested_at: String(formData.get("invested_at") || "") || null,
+    })
     .eq("id", id);
   revalidatePath("/real-estate");
   revalidatePath("/");

@@ -4,9 +4,14 @@ import { isSupabaseConfigured } from "@/lib/config";
 import { PageHeader } from "@/components/PageHeader";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
+import { StatCard } from "@/components/ui/StatCard";
+import { ChangeBadge } from "@/components/ui/ChangeBadge";
 import { PositionsTable } from "@/components/PositionsTable";
+import { AllocationPie } from "@/components/charts/AllocationPie";
+import { PnlBars } from "@/components/charts/PnlBars";
 import { toRows } from "@/lib/rows";
-import { fmtDate } from "@/lib/format";
+import { fmtMoney, fmtDate } from "@/lib/format";
+import type { T212Account } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -21,39 +26,103 @@ export default async function T212Page() {
   }
 
   const supabase = await createClient();
-  const [{ positions }, { data: sync }] = await Promise.all([
+  const [{ positions }, { data: acc }, { data: sync }] = await Promise.all([
     valuePortfolio(supabase),
+    supabase.from("t212_account").select("*").maybeSingle(),
     supabase.from("sync_state").select("*").eq("source", "t212").maybeSingle(),
   ]);
 
-  const rows = toRows(positions.filter((p) => p.assetClass !== "crypto"));
+  const account = acc as T212Account | null;
+  const equities = positions.filter((p) => p.assetClass !== "crypto");
+  const rows = toRows(equities);
+
+  const pplPct =
+    account?.invested && account.invested > 0 && account.ppl != null
+      ? (account.ppl / account.invested) * 100
+      : null;
+
+  // Allocation: top holdings by market value + "ostatní".
+  const byValue = [...equities]
+    .filter((p) => p.marketValueCzk !== null)
+    .sort((a, b) => (b.marketValueCzk ?? 0) - (a.marketValueCzk ?? 0));
+  const topAlloc = byValue.slice(0, 8).map((p) => ({ name: p.symbol, value: p.marketValueCzk ?? 0 }));
+  const restAlloc = byValue.slice(8).reduce((s, p) => s + (p.marketValueCzk ?? 0), 0);
+  if (restAlloc > 0) topAlloc.push({ name: "Ostatní", value: restAlloc });
+
+  // P/L per position: 6 biggest gains + 6 biggest losses.
+  const byPnl = [...equities]
+    .filter((p) => p.unrealizedCzk !== null)
+    .sort((a, b) => (b.unrealizedCzk ?? 0) - (a.unrealizedCzk ?? 0));
+  const pnlBars = [...byPnl.slice(0, 6), ...byPnl.slice(-6)]
+    .filter((p, i, arr) => arr.findIndex((x) => x.symbol === p.symbol) === i)
+    .map((p) => ({ symbol: p.symbol, pnl: p.unrealizedCzk ?? 0 }));
 
   return (
     <>
       <PageHeader
         title="Trading 212"
-        subtitle="Akcie a ETF. Data se plní přes read-only sync do DB."
+        subtitle={
+          sync?.last_synced_at
+            ? `Poslední sync: ${fmtDate(sync.last_synced_at)}`
+            : "Zatím nesynchronizováno — spusť v Nastavení."
+        }
         iconSymbol="T2"
       />
 
-      <Card className="mb-4">
-        <CardLabel>Stav synchronizace</CardLabel>
-        <div className="mt-2 text-sm">
-          {sync?.last_synced_at ? (
-            <span className="text-muted">
-              Poslední sync: {fmtDate(sync.last_synced_at)}
-            </span>
-          ) : (
-            <span className="text-muted">Zatím nesynchronizováno — spusť v Nastavení.</span>
-          )}
-          {sync?.last_error && (
-            <div className="mt-1 text-[var(--color-down)]">Chyba: {sync.last_error}</div>
-          )}
-        </div>
-      </Card>
+      {sync?.last_error && (
+        <Card className="mb-4">
+          <p className="text-sm" style={{ color: "var(--color-down)" }}>
+            Poznámka ze syncu: {sync.last_error}
+          </p>
+        </Card>
+      )}
 
-      <Card>
-        <PositionsTable rows={rows} />
+      {/* Account stats */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard
+          label="Hodnota účtu"
+          value={fmtMoney(account?.total ?? 0)}
+          accent
+          sub={
+            <span className="flex items-center gap-2">
+              <ChangeBadge pct={pplPct} />
+              <span>nerealizovaný</span>
+            </span>
+          }
+        />
+        <StatCard label="Investováno" value={fmtMoney(account?.invested ?? 0)} />
+        <StatCard label="Nerealizovaný P/L" value={fmtMoney(account?.ppl ?? 0)} />
+        <StatCard label="Realizovaný P/L" value={fmtMoney(account?.result ?? 0)} />
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Volná hotovost" value={fmtMoney(account?.free ?? 0)} />
+        <StatCard label="Blokováno" value={fmtMoney(account?.blocked ?? 0)} />
+        <StatCard label="Dividendy (celkem)" value={fmtMoney(account?.dividends_total ?? 0)} />
+        <StatCard label="Počet pozic" value={String(equities.length)} />
+      </div>
+
+      {/* Charts */}
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <CardLabel>Alokace</CardLabel>
+          <div className="mt-4">
+            <AllocationPie data={topAlloc} />
+          </div>
+        </Card>
+        <Card>
+          <CardLabel>Zisk / ztráta po pozicích (CZK)</CardLabel>
+          <div className="mt-4">
+            <PnlBars data={pnlBars} />
+          </div>
+        </Card>
+      </div>
+
+      {/* Positions */}
+      <Card className="mt-4">
+        <CardLabel>Pozice</CardLabel>
+        <div className="mt-3">
+          <PositionsTable rows={rows} />
+        </div>
       </Card>
     </>
   );

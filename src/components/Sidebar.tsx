@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PrivacyToggle } from "./PrivacyToggle";
 
 const NAV = [
   { href: "/", label: "Dashboard" },
-  { href: "/portfolio", label: "Portfolio" },
   { href: "/portfolio/t212", label: "Trading 212" },
   { href: "/crypto", label: "Krypto" },
   { href: "/fingood", label: "Fingood" },
@@ -26,10 +26,7 @@ export function Sidebar() {
       <nav className="flex flex-col gap-1">
         {NAV.map((item) => {
           const active =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname === item.href ||
-                (pathname.startsWith(item.href) && item.href !== "/portfolio");
+            item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
           return (
             <Link
               key={item.href}
@@ -45,7 +42,10 @@ export function Sidebar() {
           );
         })}
       </nav>
-      <form action="/auth/signout" method="post" className="mt-auto pt-4">
+      <div className="mt-auto pt-4">
+        <PrivacyToggle />
+      </div>
+      <form action="/auth/signout" method="post" className="pt-1">
         <button
           type="submit"
           className="w-full rounded-lg px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-card hover:text-fg"

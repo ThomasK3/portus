@@ -7,8 +7,8 @@ import { fmtCompact, fmtNumber } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-// Company / ETF detail (spec §6 /market/[symbol]). Profile + quote + a slice of
-// fundamentals + news. Full statements and price charts are Fáze 3.
+// Company / ETF detail (spec §6 /market/[symbol]). Profile + quote + description.
+// News is paid-tier on FMP so it's omitted; full statements & charts are Fáze 3.
 export default async function SymbolPage({
   params,
 }: {
@@ -32,18 +32,15 @@ export default async function SymbolPage({
 
   let profile: FmpProfile | null = null;
   let quote: FmpQuote | null = null;
-  let news: Record<string, unknown>[] = [];
   let error: string | null = null;
 
   try {
-    const [profileRes, quoteRes, newsRes] = await Promise.all([
+    const [profileRes, quoteRes] = await Promise.all([
       fmp_.profile(upper),
       fmp_.quote(upper),
-      fmp_.news(upper, 6).catch(() => []),
     ]);
     profile = profileRes[0] ?? null;
     quote = quoteRes[0] ?? null;
-    news = newsRes;
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   }
@@ -54,7 +51,7 @@ export default async function SymbolPage({
         title={profile?.companyName ?? upper}
         subtitle={
           profile
-            ? `${profile.exchangeShortName} · ${profile.sector || profile.industry || (profile.isEtf ? "ETF" : "")}`
+            ? `${profile.exchange} · ${profile.sector || profile.industry || (profile.isEtf ? "ETF" : "")}`
             : upper
         }
         iconSymbol={upper}
@@ -73,7 +70,7 @@ export default async function SymbolPage({
             label="Cena"
             value={`${fmtNumber(quote.price)} ${profile?.currency ?? ""}`}
             accent
-            sub={<ChangeBadge pct={quote.changesPercentage} />}
+            sub={<ChangeBadge pct={quote.changePercentage} />}
           />
           <StatCard label="Market cap" value={fmtCompact(quote.marketCap)} />
           <StatCard label="Objem" value={fmtCompact(quote.volume)} />
@@ -91,27 +88,6 @@ export default async function SymbolPage({
             {profile.country && <span>Země: {profile.country}</span>}
             {profile.industry && <span>Odvětví: {profile.industry}</span>}
           </div>
-        </Card>
-      )}
-
-      {news.length > 0 && (
-        <Card className="mt-4">
-          <CardLabel>Zprávy</CardLabel>
-          <ul className="mt-3 space-y-3">
-            {news.map((n, i) => {
-              const title = String(n.title ?? "");
-              const url = String(n.url ?? "#");
-              const site = String(n.site ?? "");
-              return (
-                <li key={i} className="text-sm">
-                  <a href={url} target="_blank" rel="noreferrer" className="hover:underline">
-                    {title}
-                  </a>
-                  <span className="ml-2 text-xs text-muted">{site}</span>
-                </li>
-              );
-            })}
-          </ul>
         </Card>
       )}
 

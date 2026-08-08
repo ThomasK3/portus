@@ -45,6 +45,17 @@ export interface FingoodPayment {
   interest_amount: number;
 }
 
+export type CashflowKind = "deposit" | "withdrawal";
+
+export interface FingoodCashflow {
+  id: string;
+  kind: CashflowKind;
+  amount: number;
+  occurred_at: string;
+  note: string | null;
+  created_at: string;
+}
+
 export type MetalType = "gold" | "silver" | "platinum" | "palladium";
 
 export interface MetalHolding {
@@ -63,6 +74,7 @@ export interface RealEstate {
   id: string;
   name: string | null;
   value_czk: number;
+  invested_at: string | null;
   note: string | null;
   created_at: string;
 }
@@ -74,8 +86,32 @@ export interface PortfolioSnapshot {
   t212_value_czk: number;
   crypto_value_czk: number;
   fingood_value_czk: number;
+  metals_value_czk: number;
+  real_estate_value_czk: number;
   cash_czk: number;
   total_cost_basis_czk: number;
+}
+
+export interface T212Account {
+  id: number;
+  currency: string | null;
+  total: number | null;
+  free: number | null;
+  invested: number | null;
+  ppl: number | null;
+  result: number | null;
+  blocked: number | null;
+  pie_cash: number | null;
+  dividends_total: number;
+  updated_at: string;
+}
+
+export interface ChartAnnotation {
+  id: string;
+  start_date: string;
+  end_date: string | null;
+  note: string;
+  created_at: string;
 }
 
 export interface QuoteCache {

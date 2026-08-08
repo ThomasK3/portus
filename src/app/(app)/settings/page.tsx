@@ -79,6 +79,17 @@ export default async function SettingsPage() {
               <div className="mb-2 text-sm">Coinmate (BTC)</div>
               <SyncButton endpoint="/api/sync/coinmate" label="Synchronizovat Coinmate" />
             </div>
+            <div className="border-t border-border pt-4">
+              <div className="mb-2 text-sm">Spot ceny kovů (Yahoo)</div>
+              <SyncButton endpoint="/api/cron/metals" label="Načíst spot kovů" />
+            </div>
+            <div className="border-t border-border pt-4">
+              <div className="mb-1 text-sm">Historie hodnoty (Yahoo)</div>
+              <p className="mb-2 text-xs text-muted">
+                Zrekonstruuje historický graf z cen akcií. Pár minut, USD pozice.
+              </p>
+              <SyncButton endpoint="/api/backfill/history" label="Dopočítat historii" />
+            </div>
           </div>
         </Card>
 

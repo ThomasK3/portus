@@ -1,7 +1,9 @@
 import type { ValuedPosition } from "./valuation";
 import type { PositionRow } from "@/components/PositionsTable";
+import { buildEpisodes } from "./episodes";
 
-// Flatten valued positions into the serializable shape the client table expects.
+// Flatten valued positions into the serializable shape the client table expects,
+// with movement history split into holding episodes (current open + closed periods).
 export function toRows(positions: ValuedPosition[]): PositionRow[] {
   return positions.map((p) => ({
     symbol: p.symbol,
@@ -13,10 +15,7 @@ export function toRows(positions: ValuedPosition[]): PositionRow[] {
     marketValueCzk: p.marketValueCzk,
     unrealizedPctLocal: p.unrealizedPctLocal,
     unrealizedCzk: p.unrealizedCzk,
-    buys: p.buys.map((b) => ({
-      quantity: b.quantity,
-      price: b.price,
-      executedAt: b.executedAt,
-    })),
+    logo: `https://images.financialmodelingprep.com/symbol/${p.symbol.toUpperCase()}.png`,
+    episodes: buildEpisodes(p.movements),
   }));
 }

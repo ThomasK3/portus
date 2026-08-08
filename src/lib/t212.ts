@@ -125,10 +125,33 @@ async function t212Fetch<T>(path: string, attempt = 0): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface T212AccountInfo {
+  id: number;
+  currencyCode: string;
+}
+
+export interface T212Dividend {
+  ticker: string;
+  amount: number; // in account currency
+  currency: string;
+  grossAmountPerShare: number;
+  quantity: number;
+  paidOn?: string;
+}
+
 export const t212 = {
   cash: () => t212Fetch<T212Cash>("/equity/account/cash"),
+  accountInfo: () => t212Fetch<T212AccountInfo>("/equity/account/info"),
   portfolio: () => t212Fetch<T212Position[]>("/equity/portfolio"),
   instruments: () => t212Fetch<T212Instrument[]>("/equity/metadata/instruments"),
+  dividends: (params?: { cursor?: number; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.cursor) q.set("cursor", String(params.cursor));
+    q.set("limit", String(params?.limit ?? 50));
+    return t212Fetch<{ items: T212Dividend[]; nextPagePath: string | null }>(
+      `/history/dividends?${q.toString()}`,
+    );
+  },
   orders: (params?: { cursor?: number; limit?: number; ticker?: string }) => {
     const q = new URLSearchParams();
     if (params?.cursor) q.set("cursor", String(params.cursor));
@@ -145,8 +168,13 @@ export const t212 = {
  * T212 tickers look like "AAPL_US_EQ" / "VWCE_EQ". Reduce to a clean symbol for
  * display and for matching against FMP / quote_cache.
  */
+// T212 keeps some legacy tickers (e.g. Meta is still "FB"). Normalise to the
+// current symbol so display, logos and FMP lookups line up.
+const SYMBOL_ALIAS: Record<string, string> = { FB: "META" };
+
 export function cleanTicker(ticker: string): string {
-  return ticker.split("_")[0];
+  const base = ticker.split("_")[0];
+  return SYMBOL_ALIAS[base] ?? base;
 }
 
 export function t212TypeToAssetClass(type: string): "equity" | "etf" | "crypto" {

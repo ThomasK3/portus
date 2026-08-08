@@ -1,9 +1,9 @@
 import type { MetalHolding, MetalType } from "./types";
 import { toCzk } from "./fx";
 
-// Precious metals are valued at cost (purchase price) in CZK. Physical metal is
-// illiquid and sells at a premium/discount to spot, so cost basis is the honest
-// default; a live spot price can be layered on later (same pattern as crypto).
+// Precious metals. Cost basis = what you paid. Market value uses a live spot price
+// (CZK per gram) when available, falling back to cost. Spot is fetched from a free
+// source and stored in quote_cache keyed by SPOT_SYMBOL (see /api/cron/metals).
 
 export const OZT_IN_GRAMS = 31.1035; // troy ounce
 
@@ -21,12 +21,47 @@ export const METAL_COLOR: Record<MetalType, string> = {
   palladium: "#A78BFA",
 };
 
-export function metalValueCzk(h: MetalHolding, fxRates: Map<string, number>): number {
+// quote_cache symbol used to store the spot price (CZK per gram).
+export const SPOT_SYMBOL: Record<MetalType, string> = {
+  gold: "XAU",
+  silver: "XAG",
+  platinum: "XPT",
+  palladium: "XPD",
+};
+
+// Yahoo Finance futures symbols (USD per troy ounce), used by the spot fetcher.
+export const YAHOO_SYMBOL: Record<MetalType, string> = {
+  gold: "GC=F",
+  silver: "SI=F",
+  platinum: "PL=F",
+  palladium: "PA=F",
+};
+
+/** Cost basis of a holding in CZK (what was paid). */
+export function metalCostCzk(h: MetalHolding, fxRates: Map<string, number>): number {
   return toCzk(h.purchase_price, h.currency, fxRates);
 }
 
-export function metalsValueCzk(holdings: MetalHolding[], fxRates: Map<string, number>): number {
-  return holdings.reduce((sum, h) => sum + metalValueCzk(h, fxRates), 0);
+/** Current market value in CZK using spot CZK/gram; falls back to cost basis. */
+export function metalMarketCzk(
+  h: MetalHolding,
+  fxRates: Map<string, number>,
+  spotPerGram: Map<MetalType, number>,
+): number {
+  const spot = spotPerGram.get(h.metal);
+  return spot ? h.weight_g * spot : metalCostCzk(h, fxRates);
+}
+
+export function metalsMarketCzk(
+  holdings: MetalHolding[],
+  fxRates: Map<string, number>,
+  spotPerGram: Map<MetalType, number>,
+): number {
+  return holdings.reduce((s, h) => s + metalMarketCzk(h, fxRates, spotPerGram), 0);
+}
+
+export function metalsCostCzk(holdings: MetalHolding[], fxRates: Map<string, number>): number {
+  return holdings.reduce((s, h) => s + metalCostCzk(h, fxRates), 0);
 }
 
 /** Total grams held per metal, for the holdings summary. */

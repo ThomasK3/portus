@@ -58,3 +58,28 @@ export async function deleteLoan(formData: FormData) {
   revalidatePath("/fingood");
   revalidatePath("/");
 }
+
+export async function addCashflow(formData: FormData) {
+  const supabase = await createClient();
+  const amount = Number(formData.get("amount"));
+  const occurred_at = String(formData.get("occurred_at"));
+  const kind = String(formData.get("kind") || "deposit");
+  if (!amount || !occurred_at) return;
+  await supabase.from("fingood_cashflows").insert({
+    kind: kind === "withdrawal" ? "withdrawal" : "deposit",
+    amount: Math.abs(amount),
+    occurred_at,
+    note: String(formData.get("note") || "") || null,
+  });
+  revalidatePath("/fingood");
+  revalidatePath("/");
+}
+
+export async function deleteCashflow(formData: FormData) {
+  const supabase = await createClient();
+  const id = String(formData.get("id"));
+  if (!id) return;
+  await supabase.from("fingood_cashflows").delete().eq("id", id);
+  revalidatePath("/fingood");
+  revalidatePath("/");
+}

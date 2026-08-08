@@ -11,11 +11,12 @@ export const maxDuration = 60;
 // (source, external_id) unique constraint.
 //   POST — manual trigger from /settings (same-origin browser call).
 //   GET  — Vercel Cron (Bearer CRON_SECRET), since crons issue GET requests.
+// mode=light skips the slow, rate-limited order history (used by on-open refresh).
 export async function GET(request: NextRequest) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  return runSync();
+  return runSync(request.nextUrl.searchParams.get("mode") === "light");
 }
 
 export async function POST(request: NextRequest) {
@@ -27,15 +28,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
   }
-  return runSync();
+  return runSync(request.nextUrl.searchParams.get("mode") === "light");
 }
 
-async function runSync() {
+async function runSync(light = false) {
   const supabase = createAdminClient();
 
   try {
-    const [cash, portfolio, instruments] = await Promise.all([
+    const [cash, account, portfolio, instruments] = await Promise.all([
       t212.cash(),
+      t212.accountInfo().catch(() => null),
       t212.portfolio(),
       t212.instruments(),
     ]);
@@ -72,6 +74,51 @@ async function runSync() {
       if (error) throw error;
     }
 
+    // Account summary (authoritative account value, P/L). Partial upsert keeps
+    // dividends_total untouched on a light sync.
+    const accountRow: Record<string, unknown> = {
+      id: 1,
+      currency: account?.currencyCode ?? "CZK",
+      total: cash.total,
+      free: cash.free,
+      invested: cash.invested,
+      ppl: cash.ppl,
+      result: cash.result,
+      blocked: cash.blocked,
+      pie_cash: cash.pieCash,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (light) {
+      await supabase.from("t212_account").upsert(accountRow, { onConflict: "id" });
+      await supabase.from("sync_state").upsert(
+        { source: "t212", last_synced_at: new Date().toISOString() },
+        { onConflict: "source" },
+      );
+      return NextResponse.json({ ok: true, mode: "light", positions: portfolio.length });
+    }
+
+    // --- Full sync below: dividends total + order history ---
+    // Dividends total (best-effort, capped pagination). Amounts are in CZK.
+    try {
+      let divTotal = 0;
+      let cursor: number | undefined;
+      let guard = 0;
+      for (;;) {
+        const page = await t212.dividends({ cursor, limit: 50 });
+        for (const d of page.items) divTotal += Number(d.amount) || 0;
+        guard += 1;
+        if (!page.nextPagePath || guard > 20) break;
+        const m = page.nextPagePath.match(/cursor=(\d+)/);
+        cursor = m ? Number(m[1]) : undefined;
+        if (cursor === undefined) break;
+      }
+      accountRow.dividends_total = divTotal;
+    } catch {
+      // leave dividends_total as-is on failure
+    }
+    await supabase.from("t212_account").upsert(accountRow, { onConflict: "id" });
+
     // Order history → trades. Best-effort: positions above are the authoritative
     // holdings, fills are only the expandable per-buy breakdown. T212 rate-limits
     // /equity/history/orders very hard, so a failure here must NOT fail the sync.
@@ -93,7 +140,10 @@ async function runSync() {
           if (!qty || !price) continue;
 
           const inst = meta.get(o.ticker);
-          const currency = o.currency ?? o.instrument?.currency ?? inst?.currencyCode ?? "USD";
+          // Prefer instrument metadata currency: LSE stocks are quoted in GBX
+          // (pence) but the order's `currency` field says "GBP" — using it would
+          // overstate those trades 100×. Metadata correctly reports GBX.
+          const currency = inst?.currencyCode ?? o.currency ?? o.instrument?.currency ?? "USD";
           const side = o.side ? o.side.toLowerCase() : qty >= 0 ? "buy" : "sell";
           const executedAt = f.filledAt ?? o.createdAt;
           const taxes = (f.walletImpact?.taxes ?? []).reduce((s, t) => s + (t.quantity ?? 0), 0);
