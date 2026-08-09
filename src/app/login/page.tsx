@@ -30,19 +30,26 @@ export default function LoginPage() {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
         setError(error.message);
+        setLoading(false);
         return;
       }
+      // Keep the loading overlay up through the navigation so it never looks frozen.
       router.replace("/");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Přihlášení selhalo.");
-    } finally {
       setLoading(false);
     }
   }
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
+      {loading && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-bg/85 backdrop-blur">
+          <span className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" />
+          <span className="text-sm text-muted">Přihlašuji…</span>
+        </div>
+      )}
       <form
         onSubmit={onSubmit}
         className="w-full max-w-sm rounded-[12px] border border-border bg-card p-6"

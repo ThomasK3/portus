@@ -3,17 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PrivacyToggle } from "./PrivacyToggle";
-
-const NAV = [
-  { href: "/", label: "Dashboard" },
-  { href: "/portfolio/t212", label: "Trading 212" },
-  { href: "/crypto", label: "Krypto" },
-  { href: "/fingood", label: "Fingood" },
-  { href: "/metals", label: "Drahé kovy" },
-  { href: "/real-estate", label: "Nemovitosti" },
-  { href: "/market", label: "Market" },
-  { href: "/settings", label: "Nastavení" },
-];
+import { NAV } from "./nav-items";
 
 export function Sidebar({ userEmail }: { userEmail?: string | null }) {
   const pathname = usePathname();

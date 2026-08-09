@@ -17,14 +17,18 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="mb-6 flex items-start justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+    <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <div className="min-w-0">
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
         {subtitle && <div className="mt-1 text-sm text-muted">{subtitle}</div>}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         {actions}
-        {iconSymbol && <AssetIcon symbol={iconSymbol} src={iconSrc} size={64} />}
+        {iconSymbol && (
+          <div className="hidden sm:block">
+            <AssetIcon symbol={iconSymbol} src={iconSrc} size={64} />
+          </div>
+        )}
       </div>
     </header>
   );
