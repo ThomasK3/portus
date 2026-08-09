@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { fetchYahooDaily, fetchYahooFx, asOf, type YahooDaily } from "@/lib/yahoo";
 import { loanMetrics } from "@/lib/fingood";
 import { OZT_IN_GRAMS } from "@/lib/metals";
@@ -18,15 +20,22 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // currencies (~small share) are skipped. POST (manual) or GET (cron).
 export async function GET(request: NextRequest) {
   if (!isAuthorizedCron(request)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  return run();
-}
-export async function POST(request: NextRequest) {
-  if (process.env.CRON_SECRET && !isAuthorizedCron(request)) {
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    if (origin && host && !origin.endsWith(host)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const admin = createAdminClient();
+  const { data } = await admin.auth.admin.listUsers();
+  let done = 0;
+  for (const u of data?.users ?? []) {
+    const r = await run(admin, u.id);
+    if (r.ok) done++;
   }
-  return run();
+  return NextResponse.json({ ok: true, users: done });
+}
+export async function POST() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  return NextResponse.json(await run(createAdminClient(), user.id));
 }
 
 // Split-adjusted holdings on each date for a symbol → {date: holdings}.
@@ -45,20 +54,19 @@ function holdingsByDay(fills: Trade[], splits: Map<string, number>): Map<string,
   return out;
 }
 
-async function run() {
-  const supabase = createAdminClient();
+async function run(supabase: SupabaseClient, userId: string) {
   try {
     const [{ data: trades }, { data: metals }, { data: loans }, { data: cashflows }, { data: realEstate }] =
       await Promise.all([
-        supabase.from("trades").select("*"),
-        supabase.from("metal_holdings").select("*"),
-        supabase.from("fingood_loans").select("*"),
-        supabase.from("fingood_cashflows").select("*"),
-        supabase.from("real_estate").select("*"),
+        supabase.from("trades").select("*").eq("user_id", userId),
+        supabase.from("metal_holdings").select("*").eq("user_id", userId),
+        supabase.from("fingood_loans").select("*").eq("user_id", userId),
+        supabase.from("fingood_cashflows").select("*").eq("user_id", userId),
+        supabase.from("real_estate").select("*").eq("user_id", userId),
       ]);
 
     const allTrades = (trades ?? []) as Trade[];
-    if (allTrades.length === 0) return NextResponse.json({ ok: false, error: "no trades" });
+    if (allTrades.length === 0) return { ok: false, error: "no trades" };
 
     const firstMs = Math.min(...allTrades.map((t) => new Date(t.executed_at).getTime()));
 
@@ -141,6 +149,7 @@ async function run() {
       const re = reItems.filter((r) => (r.invested_at ?? r.created_at.slice(0, 10)) <= d).reduce((s, r) => s + Number(r.value_czk), 0);
 
       rows.push({
+        user_id: userId,
         taken_at: d,
         t212_value_czk: Math.round(t212),
         crypto_value_czk: Math.round(crypto),
@@ -155,12 +164,12 @@ async function run() {
 
     // Upsert in chunks.
     for (let i = 0; i < rows.length; i += 100) {
-      const { error } = await supabase.from("portfolio_snapshots").upsert(rows.slice(i, i + 100), { onConflict: "taken_at" });
+      const { error } = await supabase.from("portfolio_snapshots").upsert(rows.slice(i, i + 100), { onConflict: "user_id,taken_at" });
       if (error) throw error;
     }
 
-    return NextResponse.json({ ok: true, weeks: rows.length, usdSymbols, skippedSymbols: skipped });
+    return { ok: true as const, weeks: rows.length, usdSymbols, skippedSymbols: skipped };
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+    return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
   }
 }

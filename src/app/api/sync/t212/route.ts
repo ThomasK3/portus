@@ -1,39 +1,63 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { t212, cleanTicker, t212TypeToAssetClass, type T212Instrument } from "@/lib/t212";
+import { createClient } from "@/lib/supabase/server";
+import { createT212, cleanTicker, t212TypeToAssetClass, type T212Instrument, type T212Creds } from "@/lib/t212";
 import { loadFxRates } from "@/lib/fx";
 import { isAuthorizedCron } from "@/lib/cron-auth";
+import { getConnectionCreds, listConnectedUserIds } from "@/lib/connections";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
-// Pull T212 read-only data → upsert into trades + quote_cache. Idempotent via the
-// (source, external_id) unique constraint.
-//   POST — manual trigger from /settings (same-origin browser call).
-//   GET  — Vercel Cron (Bearer CRON_SECRET), since crons issue GET requests.
-// mode=light skips the slow, rate-limited order history (used by on-open refresh).
+// Pull one user's T212 data → their rows in trades + quote_cache (per-user via RLS).
+//   POST — manual trigger from /settings for the logged-in user.
+//   GET  — Vercel Cron: sync every user who connected T212.
 export async function GET(request: NextRequest) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  return runSync(request.nextUrl.searchParams.get("mode") === "light");
+  const admin = createAdminClient();
+  const ids = await listConnectedUserIds(admin, "t212");
+  let synced = 0;
+  for (const uid of ids) {
+    const creds = await credsFor(admin, uid);
+    if (creds) {
+      await syncT212(admin, uid, creds, false);
+      synced++;
+    }
+  }
+  return NextResponse.json({ ok: true, users: synced });
 }
 
 export async function POST(request: NextRequest) {
-  // UI button passes no bearer; block cross-origin callers.
-  if (process.env.CRON_SECRET && !isAuthorizedCron(request)) {
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    if (origin && host && !origin.endsWith(host)) {
-      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-    }
-  }
-  return runSync(request.nextUrl.searchParams.get("mode") === "light");
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const admin = createAdminClient();
+  const creds = await credsFor(admin, user.id);
+  if (!creds) return NextResponse.json({ ok: false, error: "T212 není připojeno v Nastavení." });
+
+  const light = request.nextUrl.searchParams.get("mode") === "light";
+  return NextResponse.json(await syncT212(admin, user.id, creds, light));
 }
 
-async function runSync(light = false) {
-  const supabase = createAdminClient();
+async function credsFor(admin: SupabaseClient, userId: string): Promise<T212Creds | null> {
+  const c = await getConnectionCreds(admin, userId, "t212");
+  if (!c?.apiKey || !c?.apiSecret) return null;
+  return { apiKey: c.apiKey, apiSecret: c.apiSecret, base: c.base };
+}
 
+async function syncT212(
+  supabase: SupabaseClient,
+  userId: string,
+  creds: T212Creds,
+  light: boolean,
+) {
+  const t212 = createT212(creds);
   try {
     const [cash, account, portfolio, instruments] = await Promise.all([
       t212.cash(),
@@ -45,12 +69,10 @@ async function runSync(light = false) {
     const meta = new Map<string, T212Instrument>();
     for (const inst of instruments) meta.set(inst.ticker, inst);
 
-    // Current holdings → quote_cache. T212's own averagePrice/quantity are the
-    // authoritative source of truth (already correct across splits & FX), so we
-    // stash them in the payload rather than reconstructing avg cost from fills.
     const quoteRows = portfolio.map((p) => {
       const inst = meta.get(p.ticker);
       return {
+        user_id: userId,
         symbol: cleanTicker(p.ticker),
         price: p.currentPrice,
         currency: inst?.currencyCode ?? "USD",
@@ -68,16 +90,12 @@ async function runSync(light = false) {
       };
     });
     if (quoteRows.length) {
-      const { error } = await supabase
-        .from("quote_cache")
-        .upsert(quoteRows, { onConflict: "symbol" });
+      const { error } = await supabase.from("quote_cache").upsert(quoteRows, { onConflict: "user_id,symbol" });
       if (error) throw error;
     }
 
-    // Account summary (authoritative account value, P/L). Partial upsert keeps
-    // dividends_total untouched on a light sync.
     const accountRow: Record<string, unknown> = {
-      id: 1,
+      user_id: userId,
       currency: account?.currencyCode ?? "CZK",
       total: cash.total,
       free: cash.free,
@@ -90,16 +108,12 @@ async function runSync(light = false) {
     };
 
     if (light) {
-      await supabase.from("t212_account").upsert(accountRow, { onConflict: "id" });
-      await supabase.from("sync_state").upsert(
-        { source: "t212", last_synced_at: new Date().toISOString() },
-        { onConflict: "source" },
-      );
-      return NextResponse.json({ ok: true, mode: "light", positions: portfolio.length });
+      await supabase.from("t212_account").upsert(accountRow, { onConflict: "user_id" });
+      await markSynced(supabase, userId, null);
+      return { ok: true, mode: "light", positions: portfolio.length };
     }
 
-    // --- Full sync below: dividends total + order history ---
-    // Dividends total (best-effort, capped pagination). Amounts are in CZK.
+    // Dividends total (best-effort).
     try {
       let divTotal = 0;
       let cursor: number | undefined;
@@ -115,13 +129,11 @@ async function runSync(light = false) {
       }
       accountRow.dividends_total = divTotal;
     } catch {
-      // leave dividends_total as-is on failure
+      // leave dividends_total as-is
     }
-    await supabase.from("t212_account").upsert(accountRow, { onConflict: "id" });
+    await supabase.from("t212_account").upsert(accountRow, { onConflict: "user_id" });
 
-    // Order history → trades. Best-effort: positions above are the authoritative
-    // holdings, fills are only the expandable per-buy breakdown. T212 rate-limits
-    // /equity/history/orders very hard, so a failure here must NOT fail the sync.
+    // Order history → trades (best-effort; T212 rate-limits this hard).
     const fxRates = await loadFxRates(supabase);
     const tradeRows: Record<string, unknown>[] = [];
     let historyNote: string | null = null;
@@ -134,23 +146,20 @@ async function runSync(light = false) {
           const o = item.order;
           const f = item.fill;
           if (o.status !== "FILLED" || !f) continue;
-
           const qty = f.quantity ?? o.filledQuantity ?? 0;
           const price = f.price ?? 0;
           if (!qty || !price) continue;
 
           const inst = meta.get(o.ticker);
-          // Prefer instrument metadata currency: LSE stocks are quoted in GBX
-          // (pence) but the order's `currency` field says "GBP" — using it would
-          // overstate those trades 100×. Metadata correctly reports GBX.
           const currency = inst?.currencyCode ?? o.currency ?? o.instrument?.currency ?? "USD";
           const side = o.side ? o.side.toLowerCase() : qty >= 0 ? "buy" : "sell";
           const executedAt = f.filledAt ?? o.createdAt;
           const taxes = (f.walletImpact?.taxes ?? []).reduce((s, t) => s + (t.quantity ?? 0), 0);
 
           tradeRows.push({
+            user_id: userId,
             source: "t212",
-            external_id: `fill-${f.id}`, // fill id is unique per execution (dedup)
+            external_id: `fill-${f.id}`,
             symbol: cleanTicker(o.ticker),
             asset_class: t212TypeToAssetClass(inst?.type ?? "STOCK"),
             side,
@@ -162,7 +171,6 @@ async function runSync(light = false) {
             executed_at: executedAt,
           });
         }
-
         guard += 1;
         if (!page.nextPagePath || guard > 100) break;
         const m = page.nextPagePath.match(/cursor=(\d+)/);
@@ -170,45 +178,38 @@ async function runSync(light = false) {
         if (cursor === undefined) break;
       }
     } catch (err) {
-      // Rate-limited or partial — keep whatever we collected and carry on.
       historyNote = `historie částečná: ${err instanceof Error ? err.message : String(err)}`;
     }
 
     if (tradeRows.length) {
       const { error } = await supabase
         .from("trades")
-        .upsert(tradeRows, { onConflict: "source,external_id" });
+        .upsert(tradeRows, { onConflict: "user_id,source,external_id" });
       if (error) throw error;
     }
 
-    await supabase.from("sync_state").upsert(
-      {
-        source: "t212",
-        last_synced_at: new Date().toISOString(),
-        last_error: historyNote,
-      },
-      { onConflict: "source" },
-    );
-
-    return NextResponse.json({
+    await markSynced(supabase, userId, historyNote);
+    return {
       ok: true,
       positions: portfolio.length,
       tradesUpserted: tradeRows.length,
       freeCash: cash.free,
       historyNote,
-    });
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await supabase.from("sync_state").upsert(
-      { source: "t212", last_synced_at: new Date().toISOString(), last_error: message },
-      { onConflict: "source" },
-    );
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    await markSynced(supabase, userId, message);
+    return { ok: false, error: message };
   }
 }
 
-// Latest known rate for a currency (we don't have per-second history; the frozen
-// rate at execution is an approximation from the daily fixing available today).
+async function markSynced(supabase: SupabaseClient, userId: string, error: string | null) {
+  await supabase.from("sync_state").upsert(
+    { user_id: userId, source: "t212", last_synced_at: new Date().toISOString(), last_error: error },
+    { onConflict: "user_id,source" },
+  );
+}
+
 function fxRateFor(rates: Map<string, number>, currency: string): number | null {
   const cur = currency.toUpperCase();
   if (cur === "CZK") return 1;

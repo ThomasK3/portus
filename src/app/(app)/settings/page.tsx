@@ -4,37 +4,28 @@ import { PageHeader } from "@/components/PageHeader";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { SyncButton } from "@/components/SyncButton";
+import { Input, Label } from "@/components/forms/Field";
+import { saveT212, saveCoinmate, disconnect } from "./connection-actions";
 import { fmtDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-// Report only whether a key is present — never the value (spec §8).
-function keyStatus(present: boolean) {
-  return present ? (
-    <span style={{ color: "var(--color-up)" }}>nastaveno</span>
-  ) : (
-    <span className="text-muted">chybí</span>
-  );
-}
-
 export default async function SettingsPage() {
-  const keys = {
-    t212: Boolean(process.env.T212_API_KEY),
-    coinmate: Boolean(process.env.COINMATE_PRIVATE_KEY),
-    fmp: Boolean(process.env.FMP_API_KEY),
-    cron: Boolean(process.env.CRON_SECRET),
-  };
-
   let syncRows: { source: string; last_synced_at: string | null; last_error: string | null }[] = [];
+  const connected = new Set<string>();
   if (isSupabaseConfigured()) {
     const supabase = await createClient();
-    const { data } = await supabase.from("sync_state").select("*");
-    syncRows = data ?? [];
+    const [{ data: sync }, { data: conns }] = await Promise.all([
+      supabase.from("sync_state").select("*"),
+      supabase.from("connections").select("provider"),
+    ]);
+    syncRows = sync ?? [];
+    for (const c of conns ?? []) connected.add(c.provider as string);
   }
 
   return (
     <>
-      <PageHeader title="Nastavení" subtitle="Stav klíčů a ruční synchronizace." />
+      <PageHeader title="Nastavení" subtitle="Připojení brokerů a synchronizace." />
 
       {!isSupabaseConfigured() && (
         <div className="mb-4">
@@ -44,28 +35,69 @@ export default async function SettingsPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
-          <CardLabel>API klíče (status)</CardLabel>
-          <ul className="mt-3 space-y-2 text-sm">
-            <li className="flex justify-between">
-              <span>Trading 212</span>
-              {keyStatus(keys.t212)}
-            </li>
-            <li className="flex justify-between">
-              <span>Coinmate</span>
-              {keyStatus(keys.coinmate)}
-            </li>
-            <li className="flex justify-between">
-              <span>Financial Modeling Prep</span>
-              {keyStatus(keys.fmp)}
-            </li>
-            <li className="flex justify-between">
-              <span>Cron secret</span>
-              {keyStatus(keys.cron)}
-            </li>
-          </ul>
-          <p className="mt-4 text-xs text-muted">
-            Klíče žijí jen v env proměnných na serveru. Hodnoty se nikdy nezobrazují.
+          <CardLabel>Připojení brokerů</CardLabel>
+          <p className="mb-4 mt-1 text-xs text-muted">
+            Tvoje klíče se ukládají <strong>šifrovaně</strong> v databázi pod tvým účtem — jen ty
+            k nim máš přístup. Použij read-only klíče (bez práv na příkazy).
           </p>
+
+          {/* Trading 212 */}
+          <div className="border-t border-border pt-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-medium">Trading 212</span>
+              <span style={{ color: connected.has("t212") ? "var(--color-up)" : "var(--color-muted)" }} className="text-xs">
+                {connected.has("t212") ? "připojeno" : "nepřipojeno"}
+              </span>
+            </div>
+            <form action={saveT212} className="grid grid-cols-1 gap-2">
+              <div>
+                <Label>API key (id)</Label>
+                <Input type="password" name="apiKey" autoComplete="off" required />
+              </div>
+              <div>
+                <Label>API secret</Label>
+                <Input type="password" name="apiSecret" autoComplete="off" required />
+              </div>
+              <div className="flex gap-2">
+                <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white">
+                  {connected.has("t212") ? "Aktualizovat" : "Připojit"}
+                </button>
+                {connected.has("t212") && (
+                  <DisconnectButton provider="t212" />
+                )}
+              </div>
+            </form>
+          </div>
+
+          {/* Coinmate */}
+          <div className="mt-4 border-t border-border pt-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-medium">Coinmate (BTC)</span>
+              <span style={{ color: connected.has("coinmate") ? "var(--color-up)" : "var(--color-muted)" }} className="text-xs">
+                {connected.has("coinmate") ? "připojeno" : "nepřipojeno"}
+              </span>
+            </div>
+            <form action={saveCoinmate} className="grid grid-cols-1 gap-2">
+              <div>
+                <Label>Client ID</Label>
+                <Input type="password" name="clientId" autoComplete="off" required />
+              </div>
+              <div>
+                <Label>Public key</Label>
+                <Input type="password" name="publicKey" autoComplete="off" required />
+              </div>
+              <div>
+                <Label>Private key</Label>
+                <Input type="password" name="privateKey" autoComplete="off" required />
+              </div>
+              <div className="flex gap-2">
+                <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white">
+                  {connected.has("coinmate") ? "Aktualizovat" : "Připojit"}
+                </button>
+                {connected.has("coinmate") && <DisconnectButton provider="coinmate" />}
+              </div>
+            </form>
+          </div>
         </Card>
 
         <Card>
@@ -129,5 +161,19 @@ export default async function SettingsPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+function DisconnectButton({ provider }: { provider: string }) {
+  return (
+    <form action={disconnect}>
+      <input type="hidden" name="provider" value={provider} />
+      <button
+        type="submit"
+        className="rounded-lg border border-border px-3 py-2 text-sm text-muted hover:text-[var(--color-down)]"
+      >
+        Odpojit
+      </button>
+    </form>
   );
 }

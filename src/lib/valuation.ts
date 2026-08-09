@@ -57,10 +57,20 @@ interface T212Payload {
  * `trades` (FIFO). Order-history fills stay in `trades` only as the per-buy
  * breakdown attached to each T212 position.
  */
-export async function valuePortfolio(supabase: SupabaseClient): Promise<PortfolioValuation> {
+export async function valuePortfolio(
+  supabase: SupabaseClient,
+  userId?: string,
+): Promise<PortfolioValuation> {
+  // With the user-scoped client (dashboard) RLS filters rows; with the service-role
+  // client (cron), pass userId to scope every read to that user.
+  const scoped = (table: string) => {
+    const q = supabase.from(table).select("*");
+    return userId ? q.eq("user_id", userId) : q;
+  };
+
   const [{ data: trades }, { data: quotes }, fxRates] = await Promise.all([
-    supabase.from("trades").select("*"),
-    supabase.from("quote_cache").select("*"),
+    scoped("trades"),
+    scoped("quote_cache"),
     loadFxRates(supabase),
   ]);
 
@@ -177,11 +187,14 @@ export async function valuePortfolio(supabase: SupabaseClient): Promise<Portfoli
     { data: realEstate },
     { data: account },
   ] = await Promise.all([
-    supabase.from("fingood_loans").select("*"),
-    supabase.from("fingood_cashflows").select("*"),
-    supabase.from("metal_holdings").select("*"),
-    supabase.from("real_estate").select("*"),
-    supabase.from("t212_account").select("*").maybeSingle(),
+    scoped("fingood_loans"),
+    scoped("fingood_cashflows"),
+    scoped("metal_holdings"),
+    scoped("real_estate"),
+    (userId
+      ? supabase.from("t212_account").select("*").eq("user_id", userId)
+      : supabase.from("t212_account").select("*")
+    ).maybeSingle(),
   ]);
 
   // Authoritative T212 account value/P&L when synced; else fall back to positions.

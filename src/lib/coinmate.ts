@@ -39,19 +39,20 @@ export async function coinmateTicker(currencyPair = "BTC_CZK"): Promise<{ last: 
   return json.data;
 }
 
-export function createCoinmateClient(startNonce: number) {
-  const CLIENT_ID = process.env.COINMATE_CLIENT_ID;
-  const PUBLIC = process.env.COINMATE_PUBLIC_KEY;
-  const PRIVATE = process.env.COINMATE_PRIVATE_KEY;
+export interface CoinmateCreds {
+  clientId: string;
+  publicKey: string;
+  privateKey: string;
+}
+
+export function createCoinmateClient(startNonce: number, creds: CoinmateCreds) {
+  const { clientId: CLIENT_ID, publicKey: PUBLIC, privateKey: PRIVATE } = creds;
 
   // Seed above both the last persisted nonce and the current clock so we never
   // reuse or go backwards, even across restarts.
   let nonce = Math.max(startNonce + 1, Date.now());
 
   async function call<T>(endpoint: string, params: Record<string, string> = {}): Promise<T> {
-    if (!CLIENT_ID || !PUBLIC || !PRIVATE) {
-      throw new Error("COINMATE_CLIENT_ID / COINMATE_PUBLIC_KEY / COINMATE_PRIVATE_KEY not set");
-    }
     const n = nonce++;
     const signature = createHmac("sha256", PRIVATE)
       .update(`${n}${CLIENT_ID}${PUBLIC}`)

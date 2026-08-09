@@ -1,50 +1,67 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createCoinmateClient, coinmateTicker } from "@/lib/coinmate";
+import { createClient } from "@/lib/supabase/server";
+import { createCoinmateClient, coinmateTicker, type CoinmateCreds } from "@/lib/coinmate";
 import { isAuthorizedCron } from "@/lib/cron-auth";
+import { getConnectionCreds, listConnectedUserIds } from "@/lib/connections";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Pull Coinmate balances/trades (read-only) → upsert BTC trades + current price.
-//   POST — manual trigger from /settings.
-//   GET  — Vercel Cron (Bearer CRON_SECRET).
+// Coinmate BTC trades + price per user.
+//   POST — logged-in user; GET — Vercel Cron for every connected user.
 export async function GET(request: NextRequest) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  return runSync();
-}
-
-export async function POST(request: NextRequest) {
-  if (process.env.CRON_SECRET && !isAuthorizedCron(request)) {
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    if (origin && host && !origin.endsWith(host)) {
-      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const admin = createAdminClient();
+  const ids = await listConnectedUserIds(admin, "coinmate");
+  let synced = 0;
+  for (const uid of ids) {
+    const creds = await credsFor(admin, uid);
+    if (creds) {
+      await syncCoinmate(admin, uid, creds);
+      synced++;
     }
   }
-  return runSync();
+  return NextResponse.json({ ok: true, users: synced });
 }
 
-async function runSync() {
-  const supabase = createAdminClient();
+export async function POST() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
+  const admin = createAdminClient();
+  const creds = await credsFor(admin, user.id);
+  if (!creds) return NextResponse.json({ ok: false, error: "Coinmate není připojen v Nastavení." });
+  return NextResponse.json(await syncCoinmate(admin, user.id, creds));
+}
+
+async function credsFor(admin: SupabaseClient, userId: string): Promise<CoinmateCreds | null> {
+  const c = await getConnectionCreds(admin, userId, "coinmate");
+  if (!c?.clientId || !c?.publicKey || !c?.privateKey) return null;
+  return { clientId: c.clientId, publicKey: c.publicKey, privateKey: c.privateKey };
+}
+
+async function syncCoinmate(supabase: SupabaseClient, userId: string, creds: CoinmateCreds) {
   try {
-    // Monotonic nonce: seed from the last value we persisted (spec §2.2).
     const { data: state } = await supabase
       .from("sync_state")
       .select("last_nonce")
+      .eq("user_id", userId)
       .eq("source", "coinmate")
       .maybeSingle();
 
-    const client = createCoinmateClient(Number(state?.last_nonce ?? 0));
+    const client = createCoinmateClient(Number(state?.last_nonce ?? 0), creds);
 
-    // Current BTC price (public) → quote_cache. Not marked as a T212 position, so
-    // the valuation layer treats it as crypto and reconstructs qty from trades.
     const ticker = await coinmateTicker("BTC_CZK");
     await supabase.from("quote_cache").upsert(
       {
+        user_id: userId,
         symbol: "BTC",
         price: ticker.last,
         currency: "CZK",
@@ -53,20 +70,19 @@ async function runSync() {
         payload: { source: "coinmate", assetClass: "crypto" },
         fetched_at: new Date().toISOString(),
       },
-      { onConflict: "symbol" },
+      { onConflict: "user_id,symbol" },
     );
 
-    // Trade history → trades (BTC only, per spec). Paginate by lastId.
     const tradeRows: Record<string, unknown>[] = [];
     let lastId: string | undefined;
     let guard = 0;
-
     for (;;) {
       const page = await client.tradeHistory(lastId ? { lastId } : {});
       for (const t of page) {
         const [base, quote] = t.currencyPair.split("_");
         if (base !== "BTC") continue;
         tradeRows.push({
+          user_id: userId,
           source: "coinmate",
           external_id: `cm-${t.transactionId}`,
           symbol: "BTC",
@@ -88,31 +104,28 @@ async function runSync() {
     if (tradeRows.length) {
       const { error } = await supabase
         .from("trades")
-        .upsert(tradeRows, { onConflict: "source,external_id" });
+        .upsert(tradeRows, { onConflict: "user_id,source,external_id" });
       if (error) throw error;
     }
 
     await supabase.from("sync_state").upsert(
       {
+        user_id: userId,
         source: "coinmate",
         last_nonce: client.lastNonce(),
         last_synced_at: new Date().toISOString(),
         last_error: null,
       },
-      { onConflict: "source" },
+      { onConflict: "user_id,source" },
     );
 
-    return NextResponse.json({
-      ok: true,
-      btcPrice: ticker.last,
-      tradesUpserted: tradeRows.length,
-    });
+    return { ok: true, btcPrice: ticker.last, tradesUpserted: tradeRows.length };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await supabase.from("sync_state").upsert(
-      { source: "coinmate", last_synced_at: new Date().toISOString(), last_error: message },
-      { onConflict: "source" },
+      { user_id: userId, source: "coinmate", last_synced_at: new Date().toISOString(), last_error: message },
+      { onConflict: "user_id,source" },
     );
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return { ok: false, error: message };
   }
 }

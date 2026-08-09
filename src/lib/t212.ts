@@ -7,12 +7,11 @@ import "server-only";
 // the key id alone returns 401). Generate the key with read-only scopes only (no
 // order permissions).
 
-const BASE = process.env.T212_API_BASE ?? "https://live.trading212.com/api/v0";
-const KEY = process.env.T212_API_KEY;
-const SECRET = process.env.T212_API_SECRET;
-
-const authHeader = () =>
-  "Basic " + Buffer.from(`${KEY}:${SECRET}`).toString("base64");
+export interface T212Creds {
+  apiKey: string;
+  apiSecret: string;
+  base?: string;
+}
 
 export interface T212Cash {
   free: number;
@@ -91,40 +90,6 @@ export class T212Error extends Error {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Fetch with exponential backoff on 429/5xx. Honours `Retry-After` when present.
- * T212 rate limits are strict — this is the reason all reads go through a cron
- * into the DB rather than being called on-demand from the UI.
- */
-async function t212Fetch<T>(path: string, attempt = 0): Promise<T> {
-  if (!KEY || !SECRET) {
-    throw new T212Error("T212_API_KEY / T212_API_SECRET is not set", 0);
-  }
-
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { Authorization: authHeader() },
-    cache: "no-store",
-  });
-
-  if (res.status === 429 || res.status >= 500) {
-    if (attempt >= 5) {
-      throw new T212Error(`T212 ${path} failed after retries`, res.status, await res.text());
-    }
-    const retryAfter = Number(res.headers.get("retry-after"));
-    const backoff = Number.isFinite(retryAfter) && retryAfter > 0
-      ? retryAfter * 1000
-      : Math.min(1000 * 2 ** attempt, 30_000);
-    await sleep(backoff + Math.random() * 250);
-    return t212Fetch<T>(path, attempt + 1);
-  }
-
-  if (!res.ok) {
-    throw new T212Error(`T212 ${path} -> ${res.status}`, res.status, await res.text());
-  }
-
-  return (await res.json()) as T;
-}
-
 export interface T212AccountInfo {
   id: number;
   currencyCode: string;
@@ -139,30 +104,62 @@ export interface T212Dividend {
   paidOn?: string;
 }
 
-export const t212 = {
-  cash: () => t212Fetch<T212Cash>("/equity/account/cash"),
-  accountInfo: () => t212Fetch<T212AccountInfo>("/equity/account/info"),
-  portfolio: () => t212Fetch<T212Position[]>("/equity/portfolio"),
-  instruments: () => t212Fetch<T212Instrument[]>("/equity/metadata/instruments"),
-  dividends: (params?: { cursor?: number; limit?: number }) => {
-    const q = new URLSearchParams();
-    if (params?.cursor) q.set("cursor", String(params.cursor));
-    q.set("limit", String(params?.limit ?? 50));
-    return t212Fetch<{ items: T212Dividend[]; nextPagePath: string | null }>(
-      `/history/dividends?${q.toString()}`,
-    );
-  },
-  orders: (params?: { cursor?: number; limit?: number; ticker?: string }) => {
-    const q = new URLSearchParams();
-    if (params?.cursor) q.set("cursor", String(params.cursor));
-    if (params?.limit) q.set("limit", String(params.limit));
-    if (params?.ticker) q.set("ticker", params.ticker);
-    const qs = q.toString();
-    return t212Fetch<{ items: T212HistoryItem[]; nextPagePath: string | null }>(
-      `/equity/history/orders${qs ? `?${qs}` : ""}`,
-    );
-  },
-};
+// Build a client bound to one user's credentials (from the connections table).
+export function createT212(creds: T212Creds) {
+  const base = creds.base ?? "https://live.trading212.com/api/v0";
+  const auth = "Basic " + Buffer.from(`${creds.apiKey}:${creds.apiSecret}`).toString("base64");
+
+  // Fetch with exponential backoff on 429/5xx (T212 rate limits are strict).
+  async function t212Fetch<T>(path: string, attempt = 0): Promise<T> {
+    const res = await fetch(`${base}${path}`, {
+      headers: { Authorization: auth },
+      cache: "no-store",
+    });
+    if (res.status === 429 || res.status >= 500) {
+      if (attempt >= 5) {
+        throw new T212Error(`T212 ${path} failed after retries`, res.status, await res.text());
+      }
+      const retryAfter = Number(res.headers.get("retry-after"));
+      const backoff =
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? retryAfter * 1000
+          : Math.min(1000 * 2 ** attempt, 30_000);
+      await sleep(backoff + Math.random() * 250);
+      return t212Fetch<T>(path, attempt + 1);
+    }
+    if (!res.ok) {
+      throw new T212Error(`T212 ${path} -> ${res.status}`, res.status, await res.text());
+    }
+    return (await res.json()) as T;
+  }
+
+  return {
+    cash: () => t212Fetch<T212Cash>("/equity/account/cash"),
+    accountInfo: () => t212Fetch<T212AccountInfo>("/equity/account/info"),
+    portfolio: () => t212Fetch<T212Position[]>("/equity/portfolio"),
+    instruments: () => t212Fetch<T212Instrument[]>("/equity/metadata/instruments"),
+    dividends: (params?: { cursor?: number; limit?: number }) => {
+      const q = new URLSearchParams();
+      if (params?.cursor) q.set("cursor", String(params.cursor));
+      q.set("limit", String(params?.limit ?? 50));
+      return t212Fetch<{ items: T212Dividend[]; nextPagePath: string | null }>(
+        `/history/dividends?${q.toString()}`,
+      );
+    },
+    orders: (params?: { cursor?: number; limit?: number; ticker?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.cursor) q.set("cursor", String(params.cursor));
+      if (params?.limit) q.set("limit", String(params.limit));
+      if (params?.ticker) q.set("ticker", params.ticker);
+      const qs = q.toString();
+      return t212Fetch<{ items: T212HistoryItem[]; nextPagePath: string | null }>(
+        `/equity/history/orders${qs ? `?${qs}` : ""}`,
+      );
+    },
+  };
+}
+
+export type T212Client = ReturnType<typeof createT212>;
 
 /**
  * T212 tickers look like "AAPL_US_EQ" / "VWCE_EQ". Reduce to a clean symbol for

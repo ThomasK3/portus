@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
@@ -13,19 +14,31 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const configured =
+    !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    setError(null);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setLoading(false);
-    if (error) {
-      setError(error.message);
+    if (!configured) {
+      setError("Chybí NEXT_PUBLIC_SUPABASE_URL / ANON_KEY (nastav ve Vercelu a redeploy).");
       return;
     }
-    router.replace("/");
-    router.refresh();
+    setLoading(true);
+    setError(null);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        setError(error.message);
+        return;
+      }
+      router.replace("/");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Přihlášení selhalo.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -37,9 +50,7 @@ export default function LoginPage() {
         <h1 className="mb-1 text-xl font-semibold">Portus</h1>
         <p className="mb-6 text-sm text-muted">Přihlaš se do dashboardu.</p>
 
-        <label className="mb-1 block text-xs uppercase tracking-wide text-muted">
-          Email
-        </label>
+        <label className="mb-1 block text-xs uppercase tracking-wide text-muted">Email</label>
         <input
           type="email"
           value={email}
@@ -48,9 +59,7 @@ export default function LoginPage() {
           className="mb-4 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
         />
 
-        <label className="mb-1 block text-xs uppercase tracking-wide text-muted">
-          Heslo
-        </label>
+        <label className="mb-1 block text-xs uppercase tracking-wide text-muted">Heslo</label>
         <input
           type="password"
           value={password}
@@ -68,6 +77,15 @@ export default function LoginPage() {
         >
           {loading ? "Přihlašuji…" : "Přihlásit"}
         </button>
+
+        <div className="mt-4 border-t border-border pt-4 text-center">
+          <Link
+            href="/demo"
+            className="inline-block w-full rounded-lg border border-border px-3 py-2 text-sm text-muted transition-colors hover:bg-card-hover hover:text-fg"
+          >
+            Vyzkoušet demo →
+          </Link>
+        </div>
       </form>
     </div>
   );
