@@ -19,10 +19,16 @@ export function SyncButton({
     setMessage(null);
     try {
       const res = await fetch(endpoint, { method: "POST" });
-      const json = await res.json();
+      const text = await res.text();
+      let json: { ok?: boolean; error?: string } = {};
+      try {
+        json = text ? JSON.parse(text) : {};
+      } catch {
+        // non-JSON body (e.g. a crash page) — fall back to the raw text/status
+      }
       if (!res.ok || json.ok === false) {
         setState("error");
-        setMessage(json.error ?? `HTTP ${res.status}`);
+        setMessage(json.error ?? (text ? text.slice(0, 140) : `HTTP ${res.status}`));
         return;
       }
       setState("ok");

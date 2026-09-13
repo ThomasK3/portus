@@ -7,6 +7,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { RealEstateCard } from "./RealEstateCard";
 import { addRealEstate } from "./actions";
 import { Input, Label } from "@/components/forms/Field";
+import { AssetValueChart } from "@/components/charts/AssetValueChart";
 import { fmtMoney } from "@/lib/format";
 import type { RealEstate } from "@/lib/types";
 
@@ -23,13 +24,20 @@ export default async function RealEstatePage() {
   }
 
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("real_estate")
-    .select("*")
-    .order("created_at", { ascending: false });
+  const [{ data }, { data: snapshots }] = await Promise.all([
+    supabase.from("real_estate").select("*").order("created_at", { ascending: false }),
+    supabase.from("portfolio_snapshots").select("taken_at, real_estate_value_czk").order("taken_at", { ascending: true }),
+  ]);
 
   const items = (data ?? []) as RealEstate[];
   const total = items.reduce((s, r) => s + Number(r.value_czk), 0);
+
+  const rawHistory = (snapshots ?? []).map((s) => ({
+    date: s.taken_at as string,
+    value: Number(s.real_estate_value_czk),
+  }));
+  const firstNonZeroRe = rawHistory.findIndex((p) => p.value > 0);
+  const history = firstNonZeroRe >= 0 ? rawHistory.slice(firstNonZeroRe) : [];
 
   return (
     <>
@@ -43,6 +51,15 @@ export default async function RealEstatePage() {
         <StatCard label="Hodnota nemovitostí" value={fmtMoney(total)} accent />
         <StatCard label="Počet položek" value={String(items.length)} />
       </div>
+
+      {history.length >= 1 && (
+        <Card className="mt-4">
+          <CardLabel>Vývoj hodnoty</CardLabel>
+          <div className="mt-3">
+            <AssetValueChart data={history} color="#EC4899" currentValue={total} />
+          </div>
+        </Card>
+      )}
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">

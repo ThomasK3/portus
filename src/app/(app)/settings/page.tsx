@@ -104,8 +104,11 @@ export default async function SettingsPage() {
           <CardLabel>Ruční synchronizace</CardLabel>
           <div className="mt-4 space-y-4">
             <div>
-              <div className="mb-2 text-sm">Trading 212</div>
-              <SyncButton endpoint="/api/sync/t212" label="Synchronizovat T212" />
+              <div className="mb-2 text-sm">Trading 212 (ceny, pozice, hotovost)</div>
+              <SyncButton endpoint="/api/sync/t212?mode=light" label="Synchronizovat T212" />
+              <p className="mt-1 text-xs text-muted">
+                Kompletní historii obchodů dopočítá denní cron (je pomalá pro ruční běh).
+              </p>
             </div>
             <div className="border-t border-border pt-4">
               <div className="mb-2 text-sm">Coinmate (BTC)</div>

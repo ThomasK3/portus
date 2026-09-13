@@ -7,6 +7,8 @@ import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
 import { ChangeBadge } from "@/components/ui/ChangeBadge";
 import { ManualTradeForm } from "@/components/forms/ManualTradeForm";
+import { AssetValueChart } from "@/components/charts/AssetValueChart";
+import { tradeCostAt } from "@/lib/costline";
 import { fmtMoney, fmtNumber, fmtDate } from "@/lib/format";
 import type { Trade } from "@/lib/types";
 
@@ -23,17 +25,30 @@ export default async function CryptoPage() {
   }
 
   const supabase = await createClient();
-  const [{ positions }, { data: trades }] = await Promise.all([
+  const [{ positions }, { data: trades }, { data: snapshots }] = await Promise.all([
     valuePortfolio(supabase),
     supabase
       .from("trades")
       .select("*")
       .eq("asset_class", "crypto")
       .order("executed_at", { ascending: false }),
+    supabase
+      .from("portfolio_snapshots")
+      .select("taken_at, crypto_value_czk")
+      .order("taken_at", { ascending: true }),
   ]);
 
   const btc = positions.find((p) => p.symbol === "BTC");
   const cryptoTrades = (trades ?? []) as Trade[];
+
+  // Value history + cumulative purchase cost (what was paid) as of each date.
+  const rawCrypto = (snapshots ?? []).map((s) => ({
+    date: s.taken_at as string,
+    value: Number(s.crypto_value_czk),
+    cost: Math.max(0, Math.round(tradeCostAt(cryptoTrades, s.taken_at as string))),
+  }));
+  const firstNonZero = rawCrypto.findIndex((p) => p.value > 0);
+  const cryptoHistory = firstNonZero >= 0 ? rawCrypto.slice(firstNonZero) : [];
 
   return (
     <>
@@ -59,6 +74,18 @@ export default async function CryptoPage() {
         />
       </div>
 
+      <Card className="mt-4">
+        <CardLabel>Vývoj hodnoty</CardLabel>
+        <div className="mt-3">
+          <AssetValueChart
+            data={cryptoHistory}
+            color="#F7931A"
+            costLabel="Nákupy (zaplaceno)"
+            currentValue={btc?.marketValueCzk ?? undefined}
+          />
+        </div>
+      </Card>
+
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <CardLabel>Nákupy a prodeje</CardLabel>
@@ -69,14 +96,15 @@ export default async function CryptoPage() {
                   <th className="py-2 pr-4 font-medium">Datum</th>
                   <th className="py-2 pr-4 font-medium">Strana</th>
                   <th className="py-2 pr-4 text-right font-medium">Množství</th>
-                  <th className="py-2 pr-4 text-right font-medium">Cena</th>
+                  <th className="py-2 pr-4 text-right font-medium">Cena / 1 BTC</th>
+                  <th className="py-2 pr-4 text-right font-medium">Celkem</th>
                   <th className="py-2 pr-4 text-right font-medium">Zdroj</th>
                 </tr>
               </thead>
               <tbody>
                 {cryptoTrades.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-muted">
+                    <td colSpan={6} className="py-6 text-center text-muted">
                       Zatím žádné obchody.
                     </td>
                   </tr>
@@ -88,6 +116,9 @@ export default async function CryptoPage() {
                     <td className="py-2 pr-4 text-right tnum">{fmtNumber(t.quantity, 6)}</td>
                     <td className="py-2 pr-4 text-right tnum">
                       {fmtNumber(t.price)} {t.currency}
+                    </td>
+                    <td className="sensitive py-2 pr-4 text-right tnum">
+                      {fmtNumber(t.quantity * t.price + (t.side === "buy" ? t.fee : -t.fee))} {t.currency}
                     </td>
                     <td className="py-2 pr-4 text-right text-muted">{t.source}</td>
                   </tr>

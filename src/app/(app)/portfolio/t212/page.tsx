@@ -9,9 +9,11 @@ import { ChangeBadge } from "@/components/ui/ChangeBadge";
 import { PositionsTable } from "@/components/PositionsTable";
 import { AllocationPie } from "@/components/charts/AllocationPie";
 import { PnlBars } from "@/components/charts/PnlBars";
+import { AssetValueChart } from "@/components/charts/AssetValueChart";
 import { toRows } from "@/lib/rows";
+import { tradeCostAt } from "@/lib/costline";
 import { fmtMoney, fmtDate } from "@/lib/format";
-import type { T212Account } from "@/lib/types";
+import type { T212Account, Trade } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -26,13 +28,26 @@ export default async function T212Page() {
   }
 
   const supabase = await createClient();
-  const [{ positions }, { data: acc }, { data: sync }] = await Promise.all([
-    valuePortfolio(supabase),
-    supabase.from("t212_account").select("*").maybeSingle(),
-    supabase.from("sync_state").select("*").eq("source", "t212").maybeSingle(),
-  ]);
+  const [{ positions }, { data: acc }, { data: sync }, { data: snapshots }, { data: t212Trades }] =
+    await Promise.all([
+      valuePortfolio(supabase),
+      supabase.from("t212_account").select("*").maybeSingle(),
+      supabase.from("sync_state").select("*").eq("source", "t212").maybeSingle(),
+      supabase.from("portfolio_snapshots").select("taken_at, t212_value_czk").order("taken_at", { ascending: true }),
+      supabase.from("trades").select("*").eq("source", "t212"),
+    ]);
 
   const account = acc as T212Account | null;
+
+  // Value history + cumulative invested (cost basis) per date.
+  const trades = (t212Trades ?? []) as Trade[];
+  const rawHistory = (snapshots ?? []).map((s) => ({
+    date: s.taken_at as string,
+    value: Number(s.t212_value_czk),
+    cost: Math.max(0, Math.round(tradeCostAt(trades, s.taken_at as string))),
+  }));
+  const firstNonZero = rawHistory.findIndex((p) => p.value > 0);
+  const history = firstNonZero >= 0 ? rawHistory.slice(firstNonZero) : [];
   const equities = positions.filter((p) => p.assetClass !== "crypto");
   const rows = toRows(equities);
 
@@ -100,6 +115,18 @@ export default async function T212Page() {
         <StatCard label="Dividendy (celkem)" value={fmtMoney(account?.dividends_total ?? 0)} />
         <StatCard label="Počet pozic" value={String(equities.length)} />
       </div>
+
+      <Card className="mt-4">
+        <CardLabel>Vývoj hodnoty</CardLabel>
+        <div className="mt-3">
+          <AssetValueChart
+            data={history}
+            color="#6366F1"
+            costLabel="Investováno (cena nákupů)"
+            currentValue={account?.total ?? undefined}
+          />
+        </div>
+      </Card>
 
       {/* Charts */}
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">

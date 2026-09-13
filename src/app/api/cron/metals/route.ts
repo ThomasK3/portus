@@ -17,19 +17,33 @@ export async function GET(request: NextRequest) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const admin = createAdminClient();
-  const { data } = await admin.from("metal_holdings").select("user_id");
-  const users = [...new Set((data ?? []).map((r) => r.user_id as string))];
-  return runSpot(admin, users);
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin.from("metal_holdings").select("user_id");
+    const users = [...new Set((data ?? []).map((r) => r.user_id as string))];
+    return runSpot(admin, users);
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
 }
 
 export async function POST() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  return runSpot(createAdminClient(), [user.id]);
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    return runSpot(createAdminClient(), [user.id]);
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
 }
 
 async function runSpot(supabase: SupabaseClient, userIds: string[]) {

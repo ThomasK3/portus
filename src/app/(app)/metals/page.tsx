@@ -15,6 +15,7 @@ import {
   SPOT_SYMBOL,
 } from "@/lib/metals";
 import { loadFxRates } from "@/lib/fx";
+import { AssetValueChart } from "@/components/charts/AssetValueChart";
 import { fmtMoney, fmtNumber } from "@/lib/format";
 import type { MetalHolding, MetalType } from "@/lib/types";
 
@@ -31,13 +32,25 @@ export default async function MetalsPage() {
   }
 
   const supabase = await createClient();
-  const [{ data: metalsData }, { data: quotes }, fxRates] = await Promise.all([
+  const [{ data: metalsData }, { data: quotes }, fxRates, { data: snapshots }] = await Promise.all([
     supabase.from("metal_holdings").select("*").order("purchased_at", { ascending: false }),
     supabase.from("quote_cache").select("symbol, price").in("symbol", Object.values(SPOT_SYMBOL)),
     loadFxRates(supabase),
+    supabase.from("portfolio_snapshots").select("taken_at, metals_value_czk").order("taken_at", { ascending: true }),
   ]);
 
   const holdings = (metalsData ?? []) as MetalHolding[];
+
+  // Value (spot) vs. purchase cost over time.
+  const metalCostAt = (d: string) =>
+    holdings.reduce((s, h) => (h.purchased_at <= d ? s + metalCostCzk(h, fxRates) : s), 0);
+  const rawHistory = (snapshots ?? []).map((s) => ({
+    date: s.taken_at as string,
+    value: Number(s.metals_value_czk),
+    cost: Math.max(0, Math.round(metalCostAt(s.taken_at as string))),
+  }));
+  const firstNonZeroMetals = rawHistory.findIndex((p) => p.value > 0);
+  const history = firstNonZeroMetals >= 0 ? rawHistory.slice(firstNonZeroMetals) : [];
 
   // Spot CZK/gram per metal from quote_cache.
   const spotPerGram = new Map<MetalType, number>();
@@ -92,6 +105,18 @@ export default async function MetalsPage() {
           }
         />
       </div>
+
+      <Card className="mt-4">
+        <CardLabel>Vývoj hodnoty</CardLabel>
+        <div className="mt-3">
+          <AssetValueChart
+            data={history}
+            color="#06B6D4"
+            costLabel="Pořizovací cena"
+            currentValue={totalMarket}
+          />
+        </div>
+      </Card>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">

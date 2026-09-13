@@ -235,6 +235,7 @@ export function PortfolioHistoryChart({
             </span>
           </span>
         )}
+
         <span className="ml-auto text-[11px] text-muted">táhni levým = změřit · pravým = poznámka</span>
       </div>
 

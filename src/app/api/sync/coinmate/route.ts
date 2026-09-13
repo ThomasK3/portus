@@ -29,16 +29,23 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const admin = createAdminClient();
-  const creds = await credsFor(admin, user.id);
-  if (!creds) return NextResponse.json({ ok: false, error: "Coinmate není připojen v Nastavení." });
-  return NextResponse.json(await syncCoinmate(admin, user.id, creds));
+    const admin = createAdminClient();
+    const creds = await credsFor(admin, user.id);
+    if (!creds) return NextResponse.json({ ok: false, error: "Coinmate není připojen v Nastavení." });
+    return NextResponse.json(await syncCoinmate(admin, user.id, creds));
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
 }
 
 async function credsFor(admin: SupabaseClient, userId: string): Promise<CoinmateCreds | null> {

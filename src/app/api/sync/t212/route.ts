@@ -31,18 +31,25 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const admin = createAdminClient();
-  const creds = await credsFor(admin, user.id);
-  if (!creds) return NextResponse.json({ ok: false, error: "T212 není připojeno v Nastavení." });
+    const admin = createAdminClient();
+    const creds = await credsFor(admin, user.id);
+    if (!creds) return NextResponse.json({ ok: false, error: "T212 není připojeno v Nastavení." });
 
-  const light = request.nextUrl.searchParams.get("mode") === "light";
-  return NextResponse.json(await syncT212(admin, user.id, creds, light));
+    const light = request.nextUrl.searchParams.get("mode") === "light";
+    return NextResponse.json(await syncT212(admin, user.id, creds, light));
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
 }
 
 async function credsFor(admin: SupabaseClient, userId: string): Promise<T212Creds | null> {

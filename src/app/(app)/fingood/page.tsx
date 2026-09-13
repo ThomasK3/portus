@@ -9,6 +9,8 @@ import { NewLoanForm } from "./NewLoanForm";
 import { LoanCard } from "./LoanCard";
 import { addCashflow, deleteCashflow } from "./actions";
 import { loanMetrics, fingoodSummary } from "@/lib/fingood";
+import { AssetValueChart } from "@/components/charts/AssetValueChart";
+import { cashflowCostAt } from "@/lib/costline";
 import { fmtMoney, fmtDate } from "@/lib/format";
 import type { FingoodLoan, FingoodCashflow } from "@/lib/types";
 
@@ -25,15 +27,25 @@ export default async function FingoodPage() {
   }
 
   const supabase = await createClient();
-  const [{ data: loansData }, { data: cashflowData }] = await Promise.all([
+  const [{ data: loansData }, { data: cashflowData }, { data: snapshots }] = await Promise.all([
     supabase.from("fingood_loans").select("*").order("invested_at", { ascending: false }),
     supabase.from("fingood_cashflows").select("*").order("occurred_at", { ascending: false }),
+    supabase.from("portfolio_snapshots").select("taken_at, fingood_value_czk").order("taken_at", { ascending: true }),
   ]);
 
   const loans = (loansData ?? []) as FingoodLoan[];
   const cashflows = (cashflowData ?? []) as FingoodCashflow[];
   const summary = fingoodSummary(loans, cashflows);
   const metrics = loans.map((l) => ({ loan: l, m: loanMetrics(l) }));
+
+  // Value (deposits + interest) vs. deposits (vklady) over time.
+  const rawHistory = (snapshots ?? []).map((s) => ({
+    date: s.taken_at as string,
+    value: Number(s.fingood_value_czk),
+    cost: Math.max(0, Math.round(cashflowCostAt(cashflows, s.taken_at as string))),
+  }));
+  const firstNonZero = rawHistory.findIndex((p) => p.value > 0);
+  const history = firstNonZero >= 0 ? rawHistory.slice(firstNonZero) : [];
 
   return (
     <>
@@ -58,6 +70,18 @@ export default async function FingoodPage() {
         <StatCard label="Přijatý úrok (dopočet)" value={fmtMoney(summary.interestReceived)} />
         <StatCard label="Výběry" value={fmtMoney(summary.withdrawals)} />
       </div>
+
+      <Card className="mt-4">
+        <CardLabel>Vývoj hodnoty</CardLabel>
+        <div className="mt-3">
+          <AssetValueChart
+            data={history}
+            color="#F59E0B"
+            costLabel="Vklady (kapitál)"
+            currentValue={summary.totalValue}
+          />
+        </div>
+      </Card>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
