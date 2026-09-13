@@ -7,7 +7,7 @@ import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
 import { ChangeBadge } from "@/components/ui/ChangeBadge";
 import { ManualTradeForm } from "@/components/forms/ManualTradeForm";
-import { AssetValueChart } from "@/components/charts/AssetValueChart";
+import { CryptoChart } from "@/components/charts/CryptoChart";
 import { tradeCostAt } from "@/lib/costline";
 import { fmtMoney, fmtNumber, fmtDate } from "@/lib/format";
 import type { Trade } from "@/lib/types";
@@ -41,14 +41,28 @@ export default async function CryptoPage() {
   const btc = positions.find((p) => p.symbol === "BTC");
   const cryptoTrades = (trades ?? []) as Trade[];
 
-  // Value history + cumulative purchase cost (what was paid) as of each date.
-  const rawCrypto = (snapshots ?? []).map((s) => ({
-    date: s.taken_at as string,
-    value: Number(s.crypto_value_czk),
-    cost: Math.max(0, Math.round(tradeCostAt(cryptoTrades, s.taken_at as string))),
-  }));
+  // Value history + cumulative purchase cost + implied BTC price (value ÷ held qty).
+  const qtyAt = (d: string) =>
+    cryptoTrades.reduce(
+      (s, t) => (t.executed_at.slice(0, 10) <= d ? s + (t.side === "buy" ? t.quantity : -t.quantity) : s),
+      0,
+    );
+  const rawCrypto = (snapshots ?? []).map((s) => {
+    const d = s.taken_at as string;
+    const value = Number(s.crypto_value_czk);
+    const q = qtyAt(d);
+    return {
+      date: d,
+      value,
+      cost: Math.max(0, Math.round(tradeCostAt(cryptoTrades, d))),
+      price: q > 1e-9 ? Math.round(value / q) : undefined,
+    };
+  });
   const firstNonZero = rawCrypto.findIndex((p) => p.value > 0);
   const cryptoHistory = firstNonZero >= 0 ? rawCrypto.slice(firstNonZero) : [];
+  const buyMarkers = cryptoTrades
+    .filter((t) => t.side === "buy")
+    .map((t) => ({ date: t.executed_at.slice(0, 10), price: t.price }));
 
   return (
     <>
@@ -77,11 +91,11 @@ export default async function CryptoPage() {
       <Card className="mt-4">
         <CardLabel>Vývoj hodnoty</CardLabel>
         <div className="mt-3">
-          <AssetValueChart
+          <CryptoChart
             data={cryptoHistory}
-            color="#F7931A"
-            costLabel="Nákupy (zaplaceno)"
+            buyMarkers={buyMarkers}
             currentValue={btc?.marketValueCzk ?? undefined}
+            currentPrice={btc?.currentPrice ?? undefined}
           />
         </div>
       </Card>

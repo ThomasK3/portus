@@ -56,15 +56,11 @@ export function AssetValueChart({
 }) {
   const [range, setRange] = useState<Range>("all");
 
-  // End the series on today's live value so the chart lines up with the current
-  // stats (snapshots are as of the last daily run, the price has moved since).
   const merged = useMemo(() => {
     if (currentValue == null || data.length === 0) return data;
     const today = new Date().toISOString().slice(0, 10);
     const last = data[data.length - 1];
-    if (last.date === today) {
-      return [...data.slice(0, -1), { ...last, value: currentValue }];
-    }
+    if (last.date === today) return [...data.slice(0, -1), { ...last, value: currentValue }];
     return [...data, { date: today, value: currentValue, cost: last.cost }];
   }, [data, currentValue]);
 
