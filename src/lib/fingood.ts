@@ -1,5 +1,8 @@
 import type { FingoodLoan, FingoodCashflow, LoanStatus } from "./types";
 
+// Fingood takes a 9% fee out of the yield (interest); the entered rate is gross.
+export const FINGOOD_YIELD_FEE = 0.09;
+
 // Fingood P2B loans (spec §2.3): a loan, not a priced asset. Bullet loan — interest
 // accrues monthly, principal returns at maturity. Everything is derived from the
 // loan parameters; there is no manual payment entry.
@@ -58,7 +61,10 @@ export function loanMetrics(loan: FingoodLoan, now: Date = new Date()): LoanMetr
   const status = effectiveStatus(loan, now);
   const autoRepaid = status === "repaid" && loan.status === "active";
 
-  const monthlyInterest = (loan.principal * (loan.interest_rate / 100)) / 12;
+  // interest_rate is the project's gross rate; Fingood takes a 9% fee from the
+  // yield, so the interest actually received is the gross × 0.91.
+  const grossMonthly = (loan.principal * (loan.interest_rate / 100)) / 12;
+  const monthlyInterest = grossMonthly * (1 - FINGOOD_YIELD_FEE);
   const effectiveMonths = status === "repaid" ? term : monthsElapsed;
   const receivedInterest = monthlyInterest * effectiveMonths;
   const expectedTotalInterest = monthlyInterest * term;

@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { fmtMoney, fmtCompact } from "@/lib/format";
+import { usePrivacy, MASK } from "@/lib/usePrivacy";
 
 export interface PnlBar {
   symbol: string;
@@ -20,6 +21,7 @@ export interface PnlBar {
 // Horizontal P/L per position — green gains, red losses (spec §7 colors), with a
 // vertical reference line at the average P/L across shown positions.
 export function PnlBars({ data }: { data: PnlBar[] }) {
+  const hidden = usePrivacy();
   if (data.length === 0) {
     return <div className="flex h-40 items-center justify-center text-sm text-muted">Žádná data.</div>;
   }
@@ -31,7 +33,7 @@ export function PnlBars({ data }: { data: PnlBar[] }) {
       <BarChart data={data} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
         <XAxis
           type="number"
-          tickFormatter={(v) => fmtCompact(v)}
+          tickFormatter={(v) => (hidden ? MASK : fmtCompact(v))}
           tick={{ fill: "var(--color-muted)", fontSize: 11 }}
           axisLine={false}
           tickLine={false}
@@ -51,7 +53,7 @@ export function PnlBars({ data }: { data: PnlBar[] }) {
             border: "1px solid var(--color-border)",
             borderRadius: 8,
           }}
-          formatter={(v: unknown) => [fmtMoney(Number(v)), "P/L"]}
+          formatter={(v: unknown) => [hidden ? MASK : fmtMoney(Number(v)), "P/L"]}
         />
         <ReferenceLine
           x={avg}
@@ -59,7 +61,7 @@ export function PnlBars({ data }: { data: PnlBar[] }) {
           strokeDasharray="4 3"
           strokeOpacity={0.7}
           label={{
-            value: `Ø ${fmtCompact(avg)}`,
+            value: hidden ? "Ø" : `Ø ${fmtCompact(avg)}`,
             position: "top",
             fill: "var(--color-muted)",
             fontSize: 11,

@@ -51,24 +51,25 @@ export default async function FingoodPage() {
     <>
       <PageHeader
         title="Fingood"
-        subtitle="Hodnota = vklady + přijatý úrok − výběry. Reinvestovaná jistina není nový kapitál. Půjčky se po doběhnutí termínu automaticky přepnou na splaceno."
+        subtitle="Hodnota = vklady + přijatý úrok − výběry. Úrok se počítá čistý — z výnosu se strhává 9% poplatek Fingoodu (zadáváš hrubou projektovou sazbu). Půjčky se po doběhnutí termínu automaticky přepnou na splaceno."
         iconSymbol="fingood"
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Celková hodnota" value={fmtMoney(summary.totalValue)} accent />
-        <StatCard label="Aktivní expozice" value={fmtMoney(summary.activeExposure)} />
+        <StatCard label="Celková hodnota" value={fmtMoney(summary.totalValue)} accent sensitive />
+        <StatCard label="Aktivní expozice" value={fmtMoney(summary.activeExposure)} sensitive />
         <StatCard
           label="Volná hotovost"
           value={fmtMoney(summary.freeCash)}
+          sensitive
           sub={summary.freeCash < 0 ? "Zkontroluj vklady — chybí záznam?" : "nezainvestováno"}
         />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Vklady (kapitál)" value={fmtMoney(summary.deposits)} />
-        <StatCard label="Přijatý úrok (dopočet)" value={fmtMoney(summary.interestReceived)} />
-        <StatCard label="Výběry" value={fmtMoney(summary.withdrawals)} />
+        <StatCard label="Vklady (kapitál)" value={fmtMoney(summary.deposits)} sensitive />
+        <StatCard label="Přijatý úrok (dopočet)" value={fmtMoney(summary.interestReceived)} sensitive />
+        <StatCard label="Výběry" value={fmtMoney(summary.withdrawals)} sensitive />
       </div>
 
       <Card className="mt-4">

@@ -11,6 +11,7 @@ export function PrivacyToggle() {
   useEffect(() => {
     const saved = localStorage.getItem("portus-privacy") === "on";
     document.documentElement.dataset.privacy = saved ? "on" : "";
+    window.dispatchEvent(new Event("privacychange"));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from localStorage
     setOn(saved);
   }, []);
@@ -20,6 +21,7 @@ export function PrivacyToggle() {
     setOn(next);
     document.documentElement.dataset.privacy = next ? "on" : "";
     localStorage.setItem("portus-privacy", next ? "on" : "off");
+    window.dispatchEvent(new Event("privacychange"));
   }
 
   return (

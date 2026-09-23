@@ -51,7 +51,7 @@ export function LoanCard({ loan, m }: { loan: FingoodLoan; m: LoanMetricsView })
             <Input type="number" name="principal" step="0.01" defaultValue={loan.principal} required />
           </div>
           <div>
-            <Label>Úrok % p.a.</Label>
+            <Label>Úrok % p.a. (hrubý, projektová sazba)</Label>
             <Input
               type="number"
               name="interest_rate"
@@ -179,7 +179,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
-      <div className="tnum mt-0.5 font-medium">{value}</div>
+      <div className="sensitive tnum mt-0.5 font-medium">{value}</div>
     </div>
   );
 }

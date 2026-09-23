@@ -17,7 +17,7 @@ export function NewLoanForm() {
         <Input type="number" name="principal" step="0.01" required />
       </div>
       <div>
-        <Label>Úrok % p.a.</Label>
+        <Label>Úrok % p.a. (hrubý, projektová sazba)</Label>
         <Input type="number" name="interest_rate" step="0.01" required />
       </div>
       <div>

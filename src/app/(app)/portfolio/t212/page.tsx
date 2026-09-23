@@ -10,6 +10,7 @@ import { PositionsTable } from "@/components/PositionsTable";
 import { AllocationPie } from "@/components/charts/AllocationPie";
 import { PnlBars } from "@/components/charts/PnlBars";
 import { AssetValueChart } from "@/components/charts/AssetValueChart";
+import { ExportPositionsButton } from "@/components/ExportPositionsButton";
 import { toRows } from "@/lib/rows";
 import { tradeCostAt } from "@/lib/costline";
 import { fmtMoney, fmtDate } from "@/lib/format";
@@ -50,6 +51,19 @@ export default async function T212Page() {
   const history = firstNonZero >= 0 ? rawHistory.slice(firstNonZero) : [];
   const equities = positions.filter((p) => p.assetClass !== "crypto");
   const rows = toRows(equities);
+
+  // Open positions → CSV export (name, size, avg buy, value, gain, held since).
+  const exportRows = rows.map((r) => ({
+    symbol: r.symbol,
+    quantity: r.openQuantity,
+    avgCost: r.avgCost,
+    currency: r.currency,
+    currentPrice: r.currentPrice,
+    valueCzk: r.marketValueCzk,
+    gainCzk: r.unrealizedCzk,
+    gainPct: r.unrealizedPctLocal,
+    since: r.episodes.find((e) => e.open)?.start ?? null,
+  }));
 
   const pplPct =
     account?.invested && account.invested > 0 && account.ppl != null
@@ -98,6 +112,7 @@ export default async function T212Page() {
           label="Hodnota účtu"
           value={fmtMoney(account?.total ?? 0)}
           accent
+          sensitive
           sub={
             <span className="flex items-center gap-2">
               <ChangeBadge pct={pplPct} />
@@ -105,14 +120,14 @@ export default async function T212Page() {
             </span>
           }
         />
-        <StatCard label="Investováno" value={fmtMoney(account?.invested ?? 0)} />
-        <StatCard label="Nerealizovaný P/L" value={fmtMoney(account?.ppl ?? 0)} />
-        <StatCard label="Realizovaný P/L" value={fmtMoney(account?.result ?? 0)} />
+        <StatCard label="Investováno" value={fmtMoney(account?.invested ?? 0)} sensitive />
+        <StatCard label="Nerealizovaný P/L" value={fmtMoney(account?.ppl ?? 0)} sensitive />
+        <StatCard label="Realizovaný P/L" value={fmtMoney(account?.result ?? 0)} sensitive />
       </div>
       <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Volná hotovost" value={fmtMoney(account?.free ?? 0)} />
-        <StatCard label="Blokováno" value={fmtMoney(account?.blocked ?? 0)} />
-        <StatCard label="Dividendy (celkem)" value={fmtMoney(account?.dividends_total ?? 0)} />
+        <StatCard label="Volná hotovost" value={fmtMoney(account?.free ?? 0)} sensitive />
+        <StatCard label="Blokováno" value={fmtMoney(account?.blocked ?? 0)} sensitive />
+        <StatCard label="Dividendy (celkem)" value={fmtMoney(account?.dividends_total ?? 0)} sensitive />
         <StatCard label="Počet pozic" value={String(equities.length)} />
       </div>
 
@@ -146,7 +161,10 @@ export default async function T212Page() {
 
       {/* Positions */}
       <Card className="mt-4">
-        <CardLabel>Pozice</CardLabel>
+        <div className="flex items-center justify-between">
+          <CardLabel>Pozice</CardLabel>
+          <ExportPositionsButton rows={exportRows} />
+        </div>
         <div className="mt-3">
           <PositionsTable rows={rows} />
         </div>

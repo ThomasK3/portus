@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { fmtMoney } from "@/lib/format";
+import { usePrivacy, MASK } from "@/lib/usePrivacy";
 
 export interface AllocationSlice {
   name: string;
@@ -13,6 +14,7 @@ const COLORS = ["#6366F1", "#22C55E", "#F59E0B", "#06B6D4", "#EC4899", "#8B5CF6"
 
 export function AllocationPie({ data }: { data: AllocationSlice[] }) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const privacy = usePrivacy();
 
   const nonEmpty = data.filter((d) => d.value > 0);
   if (nonEmpty.length === 0) {
@@ -47,7 +49,7 @@ export function AllocationPie({ data }: { data: AllocationSlice[] }) {
           </Pie>
           <Tooltip
             contentStyle={{ background: "var(--color-card)", border: "1px solid var(--color-border)", borderRadius: 8 }}
-            formatter={(v: unknown) => fmtMoney(Number(v))}
+            formatter={(v: unknown) => (privacy ? MASK : fmtMoney(Number(v)))}
           />
         </PieChart>
       </ResponsiveContainer>

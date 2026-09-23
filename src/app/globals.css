@@ -40,10 +40,6 @@ html[data-privacy="on"] .sensitive {
   user-select: none;
   transition: filter 0.12s ease;
 }
-html[data-privacy="on"] .recharts-yAxis,
-html[data-privacy="on"] .recharts-tooltip-wrapper {
-  filter: blur(7px);
-}
 
 ::-webkit-scrollbar {
   width: 10px;

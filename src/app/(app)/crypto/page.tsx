@@ -77,6 +77,7 @@ export default async function CryptoPage() {
           label="Hodnota BTC"
           value={btc?.marketValueCzk != null ? fmtMoney(btc.marketValueCzk) : "—"}
           accent
+          sensitive
         />
         <StatCard
           label="Množství"

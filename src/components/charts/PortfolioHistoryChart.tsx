@@ -14,6 +14,7 @@ import {
   YAxis,
 } from "recharts";
 import { fmtCompact, fmtMoney, fmtDate, fmtPct } from "@/lib/format";
+import { usePrivacy, MASK } from "@/lib/usePrivacy";
 import { addAnnotation, deleteAnnotation } from "@/app/(app)/annotation-actions";
 import type { HistoryPoint } from "@/lib/history";
 import type { ChartAnnotation } from "@/lib/types";
@@ -91,6 +92,7 @@ export function PortfolioHistoryChart({
   demo?: boolean;
 }) {
   const router = useRouter();
+  const privacy = usePrivacy();
   const [range, setRange] = useState<Range>("all");
   const [dragStart, setDragStart] = useState<number | null>(null);
   const [dragEnd, setDragEnd] = useState<number | null>(null);
@@ -289,12 +291,12 @@ export function PortfolioHistoryChart({
             <XAxis dataKey="ts" type="number" scale="time" domain={["dataMin", "dataMax"]}
               tick={{ fill: "var(--color-muted)", fontSize: 12 }} tickFormatter={(v) => fmtDate(new Date(v))}
               axisLine={false} tickLine={false} minTickGap={40} />
-            <YAxis tick={{ fill: "var(--color-muted)", fontSize: 12 }} tickFormatter={(v) => fmtCompact(v)}
+            <YAxis tick={{ fill: "var(--color-muted)", fontSize: 12 }} tickFormatter={(v) => (privacy ? MASK : fmtCompact(v))}
               axisLine={false} tickLine={false} width={52} />
             <Tooltip
               contentStyle={{ background: "var(--color-card)", border: "1px solid var(--color-border)", borderRadius: 8 }}
               labelFormatter={(v) => fmtDate(new Date(v as number))}
-              formatter={(v: unknown, name: unknown) => [fmtMoney(Number(v)), name === "total" ? "Celkem" : SERIES.find((s) => s.key === name)?.label ?? String(name)]} />
+              formatter={(v: unknown, name: unknown) => [privacy ? MASK : fmtMoney(Number(v)), name === "total" ? "Celkem" : SERIES.find((s) => s.key === name)?.label ?? String(name)]} />
 
             {/* persisted annotations — bands only; text lives in the chips below
                 to avoid overlapping/unreadable labels on the chart */}

@@ -82,10 +82,11 @@ export default async function MetalsPage() {
           label="Aktuální hodnota (CZK)"
           value={fmtMoney(totalMarket)}
           accent
+          sensitive
           sub={
             <span className="flex items-center gap-2">
               <ChangeBadge pct={totalGainPct} />
-              <span>oproti nákupu {fmtMoney(totalCost)}</span>
+              <span className="sensitive">oproti nákupu {fmtMoney(totalCost)}</span>
             </span>
           }
         />

@@ -121,7 +121,7 @@ export function PositionsTable({ rows }: { rows: PositionRow[] }) {
                   <td className="py-3 pr-4 text-right tnum">
                     {r.currentPrice !== null ? `${fmtNumber(r.currentPrice)} ${r.currency}` : "—"}
                   </td>
-                  <td className="py-3 pr-4 text-right tnum">
+                  <td className="sensitive py-3 pr-4 text-right tnum">
                     {r.marketValueCzk !== null ? fmtMoney(r.marketValueCzk) : "—"}
                   </td>
                   <td className="py-3 pr-4 text-right">

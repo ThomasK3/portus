@@ -13,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import { fmtCompact, fmtMoney, fmtNumber, fmtDate } from "@/lib/format";
+import { usePrivacy, MASK } from "@/lib/usePrivacy";
 
 export interface CryptoChartPoint {
   date: string;
@@ -61,6 +62,7 @@ export function CryptoChart({
   currentPrice?: number;
 }) {
   const [range, setRange] = useState<Range>("all");
+  const hidden = usePrivacy();
 
   const merged = useMemo(() => {
     if (data.length === 0) return data;
@@ -180,7 +182,7 @@ export function CryptoChart({
               <YAxis
                 width={AXIS_W}
                 tick={{ fill: "var(--color-muted)", fontSize: 11 }}
-                tickFormatter={(v) => fmtCompact(v)}
+                tickFormatter={(v) => (hidden ? MASK : fmtCompact(v))}
                 axisLine={false}
                 tickLine={false}
               />
@@ -188,7 +190,7 @@ export function CryptoChart({
                 contentStyle={{ background: "var(--color-card)", border: "1px solid var(--color-border)", borderRadius: 8 }}
                 labelFormatter={(v) => fmtDate(new Date(v as number))}
                 formatter={(v: unknown, name: unknown) => [
-                  fmtMoney(Number(v)),
+                  hidden ? MASK : fmtMoney(Number(v)),
                   name === "cost" ? "Nákupy (zaplaceno)" : "Hodnota",
                 ]}
               />

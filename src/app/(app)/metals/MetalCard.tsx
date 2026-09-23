@@ -113,7 +113,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
-      <div className="tnum mt-0.5 font-medium">{value}</div>
+      <div className="sensitive tnum mt-0.5 font-medium">{value}</div>
     </div>
   );
 }

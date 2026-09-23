@@ -48,7 +48,7 @@ export default async function RealEstatePage() {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <StatCard label="Hodnota nemovitostí" value={fmtMoney(total)} accent />
+        <StatCard label="Hodnota nemovitostí" value={fmtMoney(total)} accent sensitive />
         <StatCard label="Počet položek" value={String(items.length)} />
       </div>
 

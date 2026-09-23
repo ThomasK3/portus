@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { fmtCompact, fmtMoney, fmtDate } from "@/lib/format";
+import { usePrivacy, MASK } from "@/lib/usePrivacy";
 
 export interface AssetValuePoint {
   date: string;
@@ -55,6 +56,7 @@ export function AssetValueChart({
   currentValue?: number; // live value → chart ends on it (matches the stat card)
 }) {
   const [range, setRange] = useState<Range>("all");
+  const hidden = usePrivacy();
 
   const merged = useMemo(() => {
     if (currentValue == null || data.length === 0) return data;
@@ -132,7 +134,7 @@ export function AssetValueChart({
             />
             <YAxis
               tick={{ fill: "var(--color-muted)", fontSize: 12 }}
-              tickFormatter={(v) => fmtCompact(v)}
+              tickFormatter={(v) => (hidden ? MASK : fmtCompact(v))}
               axisLine={false}
               tickLine={false}
               width={52}
@@ -141,7 +143,7 @@ export function AssetValueChart({
               contentStyle={{ background: "var(--color-card)", border: "1px solid var(--color-border)", borderRadius: 8 }}
               labelFormatter={(v) => fmtDate(new Date(v as number))}
               formatter={(v: unknown, name: unknown) => [
-                fmtMoney(Number(v)),
+                hidden ? MASK : fmtMoney(Number(v)),
                 name === "cost" ? costLabel : valueLabel,
               ]}
             />
