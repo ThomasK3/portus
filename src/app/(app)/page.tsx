@@ -12,8 +12,11 @@ import { AllocationPie } from "@/components/charts/AllocationPie";
 import { TopSp500 } from "@/components/TopSp500";
 import { AutoSync } from "@/components/AutoSync";
 import { PrivacyToggle } from "@/components/PrivacyToggle";
-import { fmtMoney } from "@/lib/format";
-import { buildValueHistory } from "@/lib/history";
+import { AlertsPanel } from "@/components/AlertsPanel";
+import { buildAlerts, type AlertSyncState } from "@/lib/alerts";
+import { fmtMoney, fmtPct } from "@/lib/format";
+import { buildValueHistory, buildInvestedCashflows, type HistoryInputs } from "@/lib/history";
+import { xirr } from "@/lib/xirr";
 import type {
   PortfolioSnapshot,
   Trade,
@@ -46,7 +49,7 @@ export default async function DashboardPage() {
     { data: cashflows },
     { data: realEstate },
     { data: annotations },
-    { data: sync },
+    { data: syncStates },
   ] = await Promise.all([
     valuePortfolio(supabase),
     supabase.from("portfolio_snapshots").select("*").order("taken_at", { ascending: true }),
@@ -56,15 +59,20 @@ export default async function DashboardPage() {
     supabase.from("fingood_cashflows").select("*"),
     supabase.from("real_estate").select("*"),
     supabase.from("chart_annotations").select("*").order("start_date", { ascending: false }),
-    supabase.from("sync_state").select("last_synced_at").eq("source", "t212").maybeSingle(),
+    supabase.from("sync_state").select("source, last_synced_at, last_error"),
   ]);
 
   const { totals, positions } = valuation;
   const snaps = (snapshots ?? []) as PortfolioSnapshot[];
-  const lastSyncedAt = sync?.last_synced_at ?? null;
+
+  const alerts = buildAlerts({
+    loans: (loans ?? []) as FingoodLoan[],
+    syncStates: (syncStates ?? []) as AlertSyncState[],
+    snapshots: snaps,
+  });
 
   const total = totals.totalInvestmentsCzk;
-  const historyData = buildValueHistory({
+  const historyInputs: HistoryInputs = {
     trades: (trades ?? []) as Trade[],
     metals: (metals ?? []) as MetalHolding[],
     loans: (loans ?? []) as FingoodLoan[],
@@ -79,7 +87,11 @@ export default async function DashboardPage() {
       metals: totals.metalsValueCzk,
       realEstate: totals.realEstateValueCzk,
     },
-  });
+  };
+  const historyData = buildValueHistory(historyInputs);
+
+  // Money-weighted annualized return (XIRR) on invested capital, since inception.
+  const xirrRate = xirr(buildInvestedCashflows(historyInputs));
 
   // Day-over-day change from the last two snapshots.
   let changePct: number | null = null;
@@ -101,11 +113,13 @@ export default async function DashboardPage() {
         subtitle="Souhrn napříč Trading 212, kryptem, Fingood, kovy a nemovitostmi — vše v CZK."
         actions={
           <div className="flex items-center gap-2">
-            <AutoSync lastSyncedAt={lastSyncedAt} />
+            <AutoSync />
             <PrivacyToggle />
           </div>
         }
       />
+
+      <AlertsPanel alerts={alerts} />
 
       {/* Bento grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -129,6 +143,11 @@ export default async function DashboardPage() {
         <StatCard label="Drahé kovy" value={fmtMoney(totals.metalsValueCzk)} sensitive />
         <StatCard label="Nemovitosti" value={fmtMoney(totals.realEstateValueCzk)} sensitive />
         <StatCard label="Nerealizovaný zisk (akcie)" value={fmtMoney(totals.t212Ppl)} sensitive />
+        <StatCard
+          label="Výnos p.a. (XIRR)"
+          value={xirrRate == null ? "—" : fmtPct(xirrRate * 100)}
+          sub={<span className="text-muted">od začátku · celé portfolio</span>}
+        />
       </div>
 
       {/* Value over time */}

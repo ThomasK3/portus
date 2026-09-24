@@ -12,7 +12,7 @@ export function MobileNav({ userEmail }: { userEmail?: string | null }) {
   const pathname = usePathname();
 
   return (
-    <div className="sticky top-0 z-30 border-b border-border bg-bg/95 backdrop-blur md:hidden">
+    <div className="no-print sticky top-0 z-30 border-b border-border bg-bg/95 backdrop-blur md:hidden">
       <div className="flex items-center justify-between px-4 py-3">
         <Link href="/" className="text-lg font-semibold tracking-tight" onClick={() => setOpen(false)}>
           Portus

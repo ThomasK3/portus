@@ -9,7 +9,7 @@ export function Sidebar({ userEmail }: { userEmail?: string | null }) {
   const pathname = usePathname();
 
   return (
-    <aside className="hidden w-56 shrink-0 flex-col border-r border-border bg-card/40 p-4 md:flex">
+    <aside className="no-print hidden w-56 shrink-0 flex-col border-r border-border bg-card/40 p-4 md:flex">
       <Link href="/" className="mb-2 flex items-center gap-2 px-2">
         <span className="text-lg font-semibold tracking-tight">Portus</span>
       </Link>

@@ -114,20 +114,31 @@ async function syncT212(
       updated_at: new Date().toISOString(),
     };
 
-    if (light) {
-      await supabase.from("t212_account").upsert(accountRow, { onConflict: "user_id" });
-      await markSynced(supabase, userId, null);
-      return { ok: true, mode: "light", positions: portfolio.length };
-    }
-
-    // Dividends total (best-effort).
+    // Dividends: running total + each individual payment (ticker, amount, date)
+    // for the cashflow view. Runs on every sync (light included) — the dividends
+    // endpoint is cheap next to order history. Best-effort — never fail over it.
     try {
       let divTotal = 0;
+      const divRows: Record<string, unknown>[] = [];
       let cursor: number | undefined;
       let guard = 0;
       for (;;) {
         const page = await t212.dividends({ cursor, limit: 50 });
-        for (const d of page.items) divTotal += Number(d.amount) || 0;
+        for (const d of page.items) {
+          divTotal += Number(d.amount) || 0;
+          // Only persist payments we can place in time (need a paid date).
+          if (d.paidOn) {
+            divRows.push({
+              user_id: userId,
+              ticker: cleanTicker(d.ticker),
+              amount: Number(d.amount) || 0,
+              currency: d.currency,
+              quantity: d.quantity ?? null,
+              gross_per_share: d.grossAmountPerShare ?? null,
+              paid_on: d.paidOn.slice(0, 10),
+            });
+          }
+        }
         guard += 1;
         if (!page.nextPagePath || guard > 20) break;
         const m = page.nextPagePath.match(/cursor=(\d+)/);
@@ -135,10 +146,20 @@ async function syncT212(
         if (cursor === undefined) break;
       }
       accountRow.dividends_total = divTotal;
+      if (divRows.length) {
+        await supabase
+          .from("t212_dividends")
+          .upsert(divRows, { onConflict: "user_id,ticker,paid_on,amount", ignoreDuplicates: true });
+      }
     } catch {
       // leave dividends_total as-is
     }
     await supabase.from("t212_account").upsert(accountRow, { onConflict: "user_id" });
+
+    if (light) {
+      await markSynced(supabase, userId, null);
+      return { ok: true, mode: "light", positions: portfolio.length };
+    }
 
     // Order history → trades (best-effort; T212 rate-limits this hard).
     const fxRates = await loadFxRates(supabase);

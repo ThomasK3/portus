@@ -1,62 +1,72 @@
-// Money-weighted return (XIRR). Solves for the rate r where the NPV of dated cash
-// flows is zero. Sign convention: money leaving your pocket (buys, invested
-// principal) is negative; money coming back (sells, repayments, current value) is
-// positive. Add the current position value as a final positive flow to annualise an
-// open position.
+// XIRR — money-weighted annualized return over irregularly spaced cashflows.
+//
+// Sign convention: amount < 0 is money leaving your pocket (capital deployed),
+// amount > 0 is money coming back (withdrawals, and the terminal current value).
+// Returns a decimal rate (0.12 = +12 % p.a.) or null when it can't be solved:
+// fewer than two flows, all flows the same sign (no return can be inferred), or
+// the solver fails to converge.
 
 export interface CashFlow {
-  date: Date;
+  date: string | Date; // ISO date (YYYY-MM-DD or full timestamp) or a Date
   amount: number;
 }
 
-const DAYS_PER_YEAR = 365;
+const YEAR_MS = 365.2425 * 24 * 60 * 60 * 1000;
 
-function npv(rate: number, flows: CashFlow[], t0: number): number {
-  return flows.reduce((acc, f) => {
-    const years = (f.date.getTime() - t0) / (DAYS_PER_YEAR * 86_400_000);
-    return acc + f.amount / Math.pow(1 + rate, years);
-  }, 0);
+function npv(rate: number, flows: { t: number; amount: number }[]): number {
+  let sum = 0;
+  for (const f of flows) sum += f.amount / Math.pow(1 + rate, f.t);
+  return sum;
 }
 
-/**
- * Returns the annualised money-weighted rate as a decimal (0.12 = 12%), or null
- * when it can't be solved (e.g. all flows same sign, or no convergence).
- */
-export function xirr(flows: CashFlow[]): number | null {
-  if (flows.length < 2) return null;
+function dNpv(rate: number, flows: { t: number; amount: number }[]): number {
+  let sum = 0;
+  for (const f of flows) sum += (-f.t * f.amount) / Math.pow(1 + rate, f.t + 1);
+  return sum;
+}
+
+export function xirr(cashflows: CashFlow[]): number | null {
+  if (cashflows.length < 2) return null;
+
+  const t0 = Math.min(...cashflows.map((c) => new Date(c.date).getTime()));
+  const flows = cashflows.map((c) => ({
+    t: (new Date(c.date).getTime() - t0) / YEAR_MS,
+    amount: c.amount,
+  }));
+
   const hasPos = flows.some((f) => f.amount > 0);
   const hasNeg = flows.some((f) => f.amount < 0);
   if (!hasPos || !hasNeg) return null;
 
-  const t0 = Math.min(...flows.map((f) => f.date.getTime()));
-
-  // Newton–Raphson with a numeric derivative.
+  // Newton–Raphson from a 10 % guess.
   let rate = 0.1;
   for (let i = 0; i < 100; i++) {
-    const f0 = npv(rate, flows, t0);
-    const f1 = npv(rate + 1e-6, flows, t0);
-    const deriv = (f1 - f0) / 1e-6;
-    if (Math.abs(deriv) < 1e-12) break;
-    const next = rate - f0 / deriv;
-    if (!Number.isFinite(next)) break;
-    if (Math.abs(next - rate) < 1e-8) return next <= -1 ? null : next;
+    const value = npv(rate, flows);
+    if (Math.abs(value) < 1e-7) return rate;
+    const deriv = dNpv(rate, flows);
+    if (deriv === 0) break;
+    const next = rate - value / deriv;
+    if (!Number.isFinite(next) || next <= -0.9999) break; // diverged / left the domain
+    if (Math.abs(next - rate) < 1e-9) return next;
     rate = next;
   }
 
-  // Bisection fallback over a wide bracket.
+  // Bisection fallback on a wide bracket (−99.99 % … +100 000 % p.a.).
   let lo = -0.9999;
-  let hi = 100;
-  let flo = npv(lo, flows, t0);
-  const fhi = npv(hi, flows, t0);
-  if (flo * fhi > 0) return null;
+  let hi = 1000;
+  let fLo = npv(lo, flows);
+  let fHi = npv(hi, flows);
+  if (fLo * fHi > 0) return null; // no sign change → no root in range
   for (let i = 0; i < 200; i++) {
     const mid = (lo + hi) / 2;
-    const fmid = npv(mid, flows, t0);
-    if (Math.abs(fmid) < 1e-7) return mid;
-    if (flo * fmid < 0) hi = mid;
-    else {
+    const fMid = npv(mid, flows);
+    if (Math.abs(fMid) < 1e-7) return mid;
+    if (fLo * fMid < 0) {
+      hi = mid;
+      fHi = fMid;
+    } else {
       lo = mid;
-      flo = fmid;
+      fLo = fMid;
     }
   }
   return (lo + hi) / 2;

@@ -3,22 +3,20 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-// On-open opportunistic refresh: when data is stale (> 60 min), fire the fast
-// light syncs (prices/positions/cash, BTC, metal spot) in the background and
-// refresh. Skips the slow T212 order history — that's for the daily cron. Guarded
-// by sessionStorage so it runs at most every 30 min per session.
-export function AutoSync({ lastSyncedAt }: { lastSyncedAt: string | null }) {
+// Refresh on open: fire the fast light syncs (prices/positions/cash + dividends,
+// BTC, metal spot) in the background and refresh. A fresh open (new tab/session)
+// has no marker, so it always syncs — data is current right when you return, which
+// is typically just after making moves elsewhere. The short 5-min window only stops
+// it re-firing while you click around within one session. The slow T212 order
+// history stays on the daily cron.
+export function AutoSync() {
   const router = useRouter();
   const [running, setRunning] = useState(false);
 
   useEffect(() => {
     const KEY = "portus-last-autosync";
     const last = Number(sessionStorage.getItem(KEY) || 0);
-    if (Date.now() - last < 30 * 60 * 1000) return;
-    const staleMinutes = lastSyncedAt
-      ? (Date.now() - new Date(lastSyncedAt).getTime()) / 60000
-      : null;
-    if (staleMinutes !== null && staleMinutes < 60) return;
+    if (Date.now() - last < 5 * 60 * 1000) return;
     sessionStorage.setItem(KEY, String(Date.now()));
 
     async function run() {
@@ -32,7 +30,7 @@ export function AutoSync({ lastSyncedAt }: { lastSyncedAt: string | null }) {
       router.refresh();
     }
     run();
-  }, [lastSyncedAt, router]);
+  }, [router]);
 
   if (!running) return null;
   return (

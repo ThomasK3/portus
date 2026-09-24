@@ -49,7 +49,7 @@ export default async function SettingsPage() {
                 {connected.has("t212") ? "připojeno" : "nepřipojeno"}
               </span>
             </div>
-            <form action={saveT212} className="grid grid-cols-1 gap-2">
+            <form id="t212-connect" action={saveT212} className="grid grid-cols-1 gap-2">
               <div>
                 <Label>API key (id)</Label>
                 <Input type="password" name="apiKey" autoComplete="off" required />
@@ -58,15 +58,17 @@ export default async function SettingsPage() {
                 <Label>API secret</Label>
                 <Input type="password" name="apiSecret" autoComplete="off" required />
               </div>
-              <div className="flex gap-2">
-                <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white">
-                  {connected.has("t212") ? "Aktualizovat" : "Připojit"}
-                </button>
-                {connected.has("t212") && (
-                  <DisconnectButton provider="t212" />
-                )}
-              </div>
             </form>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="submit"
+                form="t212-connect"
+                className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white"
+              >
+                {connected.has("t212") ? "Aktualizovat" : "Připojit"}
+              </button>
+              {connected.has("t212") && <DisconnectButton provider="t212" />}
+            </div>
           </div>
 
           {/* Coinmate */}
@@ -77,7 +79,7 @@ export default async function SettingsPage() {
                 {connected.has("coinmate") ? "připojeno" : "nepřipojeno"}
               </span>
             </div>
-            <form action={saveCoinmate} className="grid grid-cols-1 gap-2">
+            <form id="coinmate-connect" action={saveCoinmate} className="grid grid-cols-1 gap-2">
               <div>
                 <Label>Client ID</Label>
                 <Input type="password" name="clientId" autoComplete="off" required />
@@ -90,13 +92,17 @@ export default async function SettingsPage() {
                 <Label>Private key</Label>
                 <Input type="password" name="privateKey" autoComplete="off" required />
               </div>
-              <div className="flex gap-2">
-                <button type="submit" className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white">
-                  {connected.has("coinmate") ? "Aktualizovat" : "Připojit"}
-                </button>
-                {connected.has("coinmate") && <DisconnectButton provider="coinmate" />}
-              </div>
             </form>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="submit"
+                form="coinmate-connect"
+                className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white"
+              >
+                {connected.has("coinmate") ? "Aktualizovat" : "Připojit"}
+              </button>
+              {connected.has("coinmate") && <DisconnectButton provider="coinmate" />}
+            </div>
           </div>
         </Card>
 
@@ -104,7 +110,7 @@ export default async function SettingsPage() {
           <CardLabel>Ruční synchronizace</CardLabel>
           <div className="mt-4 space-y-4">
             <div>
-              <div className="mb-2 text-sm">Trading 212 (ceny, pozice, hotovost)</div>
+              <div className="mb-2 text-sm">Trading 212 (ceny, pozice, hotovost, dividendy)</div>
               <SyncButton endpoint="/api/sync/t212?mode=light" label="Synchronizovat T212" />
               <p className="mt-1 text-xs text-muted">
                 Kompletní historii obchodů dopočítá denní cron (je pomalá pro ruční běh).

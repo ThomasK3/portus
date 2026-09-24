@@ -41,6 +41,46 @@ html[data-privacy="on"] .sensitive {
   transition: filter 0.12s ease;
 }
 
+/* Print (Stáhnout PDF) — strip app chrome, switch to a light A4 layout, and never
+   blur values in the report the user is printing for themselves. */
+@media print {
+  :root {
+    --color-bg: #ffffff;
+    --color-card: #ffffff;
+    --color-card-hover: #ffffff;
+    --color-border: #d4d4d8;
+    --color-muted: #52525b;
+    --color-fg: #18181b;
+  }
+  html {
+    color-scheme: light;
+  }
+  body {
+    background: #ffffff;
+    color: #18181b;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .sensitive {
+    filter: none !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  main > div {
+    max-width: none !important;
+  }
+  /* Keep cards intact across page breaks. */
+  main [class*="rounded"] {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+  @page {
+    margin: 14mm;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;

@@ -31,6 +31,26 @@ export function RealEstateCard({ item }: { item: RealEstate }) {
             <Label>Datum investice</Label>
             <Input type="date" name="invested_at" defaultValue={item.invested_at?.slice(0, 10) ?? ""} />
           </div>
+          <div>
+            <Label>Měsíční příjem (CZK)</Label>
+            <Input
+              type="number"
+              name="monthly_income_czk"
+              step="1"
+              defaultValue={item.monthly_income_czk || ""}
+              placeholder="nájem"
+            />
+          </div>
+          <div>
+            <Label>Měsíční výdaje (CZK, orient.)</Label>
+            <Input
+              type="number"
+              name="monthly_expenses_czk"
+              step="1"
+              defaultValue={item.monthly_expenses_czk || ""}
+              placeholder="volitelné"
+            />
+          </div>
           <div className="col-span-2 flex gap-2">
             <button
               type="submit"
@@ -57,6 +77,14 @@ export function RealEstateCard({ item }: { item: RealEstate }) {
         <div>
           <div className="font-medium">{item.name || "Nemovitost"}</div>
           <div className="tnum mt-0.5 text-lg font-semibold sensitive">{fmtMoney(item.value_czk)}</div>
+          {item.monthly_income_czk > 0 && (
+            <div className="mt-0.5 text-xs text-muted">
+              <span className="sensitive">
+                {fmtMoney(item.monthly_income_czk - item.monthly_expenses_czk)}
+              </span>{" "}
+              čistě / měsíc
+            </div>
+          )}
           {item.invested_at && (
             <div className="mt-0.5 text-xs text-muted">od {fmtDate(item.invested_at)}</div>
           )}

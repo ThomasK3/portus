@@ -88,6 +88,16 @@ export default async function RealEstatePage() {
               <Label>Datum investice</Label>
               <Input type="date" name="invested_at" />
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Měsíční příjem (CZK)</Label>
+                <Input type="number" name="monthly_income_czk" step="1" placeholder="nájem" />
+              </div>
+              <div>
+                <Label>Měsíční výdaje (orient.)</Label>
+                <Input type="number" name="monthly_expenses_czk" step="1" placeholder="volitelné" />
+              </div>
+            </div>
             <button
               type="submit"
               className="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white"

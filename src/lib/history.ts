@@ -79,6 +79,55 @@ function costBasisDeltas(trades: Trade[]): { deltaByDay: Map<string, number>; st
   return { deltaByDay, start };
 }
 
+// Per-day capital deployed across all classes (CZK), from the same cost-basis logic
+// as the value chart: > 0 = capital put in that day (buy/deposit/purchase), < 0 =
+// capital returned (sell/withdrawal). Used for XIRR flows and for "new capital in a
+// month" in the monthly report.
+export function deployedByDay(input: HistoryInputs): { date: string; amount: number }[] {
+  const cryptoTrades = input.trades.filter((t) => t.asset_class === "crypto");
+  const t212Trades = input.trades.filter((t) => t.asset_class !== "crypto");
+  const { deltaByDay: t212Flow } = costBasisDeltas(t212Trades);
+  const { deltaByDay: cryptoFlow } = costBasisDeltas(cryptoTrades);
+
+  const byDay = new Map<string, number>();
+  const add = (d: string, deployed: number) => byDay.set(d, (byDay.get(d) ?? 0) + deployed);
+
+  for (const [d, v] of t212Flow) add(d, v);
+  for (const [d, v] of cryptoFlow) add(d, v);
+  for (const h of input.metals) add(day(h.purchased_at), metalCostCzk(h, input.fxRates));
+  for (const c of input.cashflows) {
+    add(day(c.occurred_at), (c.kind === "deposit" ? 1 : -1) * Number(c.amount));
+  }
+  for (const r of input.realEstate) add(day(r.invested_at ?? r.created_at), Number(r.value_czk));
+
+  return [...byDay.entries()]
+    .filter(([, deployed]) => Math.abs(deployed) > 1e-6)
+    .map(([date, amount]) => ({ date, amount }))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+// Dated capital flows for a money-weighted return (XIRR): each buy/deposit is
+// capital deployed (money out of pocket, negative), each sell/withdrawal is money
+// back (positive), and today's total current value is the terminal positive flow.
+// Return = the annualized rate on invested capital. Note: T212 current value
+// includes free cash (account.total), a minor approximation for XIRR purposes.
+export function buildInvestedCashflows(input: HistoryInputs): { date: string; amount: number }[] {
+  const today = new Date().toISOString().slice(0, 10);
+
+  // Invested = deployed capital as negative flows (money out of pocket).
+  const flows = deployedByDay(input).map((f) => ({ date: f.date, amount: -f.amount }));
+
+  const terminal =
+    input.current.t212 +
+    input.current.crypto +
+    input.current.metals +
+    input.current.fingood +
+    input.current.realEstate;
+  flows.push({ date: today, amount: terminal });
+
+  return flows.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
 export function buildValueHistory(input: HistoryInputs): HistoryPoint[] {
   const today = new Date().toISOString().slice(0, 10);
 

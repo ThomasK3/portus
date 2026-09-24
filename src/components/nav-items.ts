@@ -5,6 +5,9 @@ export const NAV = [
   { href: "/fingood", label: "Fingood" },
   { href: "/metals", label: "Drahé kovy" },
   { href: "/real-estate", label: "Nemovitosti" },
+  { href: "/cashflow", label: "Cashflow" },
+  { href: "/report", label: "Měsíční report" },
+  { href: "/tax", label: "Daňový přehled" },
   { href: "/market", label: "Market" },
   { href: "/settings", label: "Nastavení" },
 ];

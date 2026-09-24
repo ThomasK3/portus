@@ -75,7 +75,20 @@ export interface RealEstate {
   name: string | null;
   value_czk: number;
   invested_at: string | null;
+  monthly_income_czk: number;
+  monthly_expenses_czk: number;
   note: string | null;
+  created_at: string;
+}
+
+export interface T212DividendRow {
+  id: string;
+  ticker: string;
+  amount: number;
+  currency: string;
+  quantity: number | null;
+  gross_per_share: number | null;
+  paid_on: string;
   created_at: string;
 }
 
