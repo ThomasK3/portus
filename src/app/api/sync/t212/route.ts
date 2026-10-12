@@ -101,6 +101,19 @@ async function syncT212(
       if (error) throw error;
     }
 
+    // Drop positions that are no longer held (fully closed) — the upsert above
+    // only refreshes current ones, so closed tickers would otherwise linger with
+    // their last quantity. Scoped to T212 rows so crypto/metal quotes are kept.
+    const held = quoteRows.map((r) => `"${r.symbol.replace(/"/g, '""')}"`);
+    let stale = supabase
+      .from("quote_cache")
+      .delete()
+      .eq("user_id", userId)
+      .eq("payload->>source", "t212");
+    if (held.length) stale = stale.not("symbol", "in", `(${held.join(",")})`);
+    const { error: staleError } = await stale;
+    if (staleError) throw staleError;
+
     const accountRow: Record<string, unknown> = {
       user_id: userId,
       currency: account?.currencyCode ?? "CZK",
