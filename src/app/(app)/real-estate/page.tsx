@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/config";
 import { PageHeader } from "@/components/PageHeader";
+import { ExportMenu } from "@/components/ExportMenu";
+import { exportPeriods } from "@/lib/statement";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
@@ -45,6 +47,7 @@ export default async function RealEstatePage() {
         title="Nemovitosti"
         subtitle="Hodnota investic do nemovitostí — započítává se do celkového portfolia."
         iconSymbol="RE"
+        actions={<ExportMenu cls="realEstate" periods={exportPeriods([...history.map((p) => p.date), ...items.map((r) => r.invested_at ?? r.created_at)])} />}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

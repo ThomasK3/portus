@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { valuePortfolio } from "@/lib/valuation";
 import { isSupabaseConfigured } from "@/lib/config";
 import { PageHeader } from "@/components/PageHeader";
+import { ExportMenu } from "@/components/ExportMenu";
+import { exportPeriods } from "@/lib/statement";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
@@ -96,6 +98,7 @@ export default async function T212Page() {
             : "Zatím nesynchronizováno — spusť v Nastavení."
         }
         iconSymbol="T2"
+        actions={<ExportMenu cls="t212" periods={exportPeriods([...history.map((p) => p.date), ...trades.map((t) => t.executed_at)])} />}
       />
 
       {sync?.last_error && (

@@ -48,7 +48,7 @@ const min = (a: string | null, b: string) => (a === null || b < a ? b : a);
 // money terms: a buy adds its cost, a sell removes the average cost of the shares
 // sold (clamped so it can't go below zero — safe across stock splits, which change
 // share counts but not money). Non-negative, unlike net invested (buys − sells).
-function costBasisDeltas(trades: Trade[]): { deltaByDay: Map<string, number>; start: string | null } {
+export function costBasisDeltas(trades: Trade[]): { deltaByDay: Map<string, number>; start: string | null } {
   const sorted = [...trades].sort((a, b) => (a.executed_at < b.executed_at ? -1 : 1));
   const lots = new Map<string, { qty: number; cost: number }>();
   const deltaByDay = new Map<string, number>();

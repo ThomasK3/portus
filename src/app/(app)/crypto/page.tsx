@@ -2,6 +2,8 @@ import { createClient } from "@/lib/supabase/server";
 import { valuePortfolio } from "@/lib/valuation";
 import { isSupabaseConfigured } from "@/lib/config";
 import { PageHeader } from "@/components/PageHeader";
+import { ExportMenu } from "@/components/ExportMenu";
+import { exportPeriods } from "@/lib/statement";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
@@ -70,6 +72,7 @@ export default async function CryptoPage() {
         title="Krypto"
         subtitle="BTC — sync z Coinmate (Fáze 1) + ruční zadání."
         iconSymbol="BTC"
+        actions={<ExportMenu cls="crypto" periods={exportPeriods([...cryptoHistory.map((p) => p.date), ...cryptoTrades.map((t) => t.executed_at)])} />}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

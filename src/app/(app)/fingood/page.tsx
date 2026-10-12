@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/config";
 import { PageHeader } from "@/components/PageHeader";
+import { ExportMenu } from "@/components/ExportMenu";
+import { exportPeriods } from "@/lib/statement";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
@@ -53,6 +55,11 @@ export default async function FingoodPage() {
         title="Fingood"
         subtitle="Hodnota = vklady + přijatý úrok − výběry. Úrok se počítá čistý — z výnosu se strhává 9% poplatek Fingoodu (zadáváš hrubou projektovou sazbu). Půjčky se po doběhnutí termínu automaticky přepnou na splaceno."
         iconSymbol="fingood"
+        actions={<ExportMenu cls="fingood" periods={exportPeriods([
+              ...history.map((p) => p.date),
+              ...cashflows.map((c) => c.occurred_at),
+              ...loans.map((l) => l.invested_at),
+            ])} />}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

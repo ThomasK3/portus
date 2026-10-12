@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/config";
 import { PageHeader } from "@/components/PageHeader";
+import { ExportMenu } from "@/components/ExportMenu";
+import { exportPeriods } from "@/lib/statement";
 import { SetupNotice } from "@/components/SetupNotice";
 import { Card, CardLabel } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
@@ -75,6 +77,7 @@ export default async function MetalsPage() {
             : "Zatím v pořizovací ceně — spusť spot v Nastavení pro živé ceny."
         }
         iconSymbol="Au"
+        actions={<ExportMenu cls="metals" periods={exportPeriods([...history.map((p) => p.date), ...holdings.map((h) => h.purchased_at)])} />}
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
