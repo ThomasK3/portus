@@ -128,3 +128,51 @@ describe("statementToCsv", () => {
     expect(csv).toContain("Celková hodnota;1234,50");
   });
 });
+
+describe("buildStatement whole portfolio", () => {
+  const d = data({
+    trades: [
+      trade({ executed_at: "2026-08-05T10:00:00Z", quantity: 2 }),
+      trade({ executed_at: "2026-09-10T10:00:00Z", quantity: 1 }),
+    ],
+    snapshots: [snap("2026-08-31", 4500), snap("2026-09-30T22:00:00Z", 7000)],
+    totals: {
+      t212ValueCzk: 6000,
+      t212Ppl: 0,
+      cryptoValueCzk: 2000,
+      fingoodValueCzk: 0,
+      metalsValueCzk: 2000,
+      realEstateValueCzk: 0,
+      equityCostBasisCzk: 0,
+      totalInvestmentsCzk: 10_000,
+    },
+  });
+
+  it("now: allocation table and only non-empty class sections", () => {
+    const s = buildStatement("all", "now", d);
+    expect(s.classLabel).toBe("Celé portfolio");
+    expect(s.stats[0].value).toBe(10_000);
+    const alloc = s.sections.find((x) => x.title === "Alokace")!;
+    expect(alloc.rows.find((r) => r[0] === "Trading 212")?.[2]).toBe(60);
+    expect(alloc.rows.at(-1)).toEqual(["Celkem", 10_000, 100]);
+    expect(s.sections.some((x) => x.title === "Trading 212 – Historie obchodů")).toBe(true);
+    expect(s.sections.some((x) => x.title.startsWith("Nemovitosti –"))).toBe(false);
+  });
+
+  it("month: sums class start/end and new capital", () => {
+    const s = buildStatement("all", "2026-09", d);
+    const stat = (l: string) => s.stats.find((x) => x.label === l)?.value;
+    expect(s.asOf).toBe("2026-09-30");
+    expect(stat("Hodnota na začátku")).toBe(4500);
+    expect(stat("Hodnota na konci")).toBe(7000);
+    expect(stat("Nový kapitál")).toBe(2000);
+    expect(stat("Tržní změna")).toBe(500);
+    expect(s.sections[0].title).toBe("Přehled tříd");
+    expect(s.sections.some((x) => x.title === "Trading 212 – Obchody v měsíci")).toBe(true);
+  });
+
+  it("CSV uses portfolio filename label", () => {
+    const csv = statementToCsv(buildStatement("all", "now", d));
+    expect(csv.startsWith("﻿Portus – výpis;Celé portfolio")).toBe(true);
+  });
+});

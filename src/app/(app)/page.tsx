@@ -12,6 +12,8 @@ import { AllocationPie } from "@/components/charts/AllocationPie";
 import { TopSp500 } from "@/components/TopSp500";
 import { AutoSync } from "@/components/AutoSync";
 import { PrivacyToggle } from "@/components/PrivacyToggle";
+import { ExportMenu } from "@/components/ExportMenu";
+import { exportPeriods } from "@/lib/statement";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { buildAlerts, type AlertSyncState } from "@/lib/alerts";
 import { fmtMoney, fmtPct } from "@/lib/format";
@@ -101,6 +103,16 @@ export default async function DashboardPage() {
     if (prev > 0) changePct = ((curr - prev) / prev) * 100;
   }
 
+  // Export periods for the whole-portfolio statement: any month with a snapshot or activity.
+  const exportDates = [
+    ...snaps.filter((s) => Number(s.total_value_czk) > 0).map((s) => s.taken_at),
+    ...historyInputs.trades.map((t) => t.executed_at),
+    ...historyInputs.metals.map((h) => h.purchased_at),
+    ...historyInputs.loans.map((l) => l.invested_at),
+    ...historyInputs.cashflows.map((c) => c.occurred_at),
+    ...historyInputs.realEstate.map((r) => r.invested_at ?? r.created_at),
+  ];
+
   const topPositions = [...positions]
     .filter((p) => p.marketValueCzk !== null)
     .sort((a, b) => (b.marketValueCzk ?? 0) - (a.marketValueCzk ?? 0))
@@ -112,7 +124,8 @@ export default async function DashboardPage() {
         title="Dashboard"
         subtitle="Souhrn napříč Trading 212, kryptem, Fingood, kovy a nemovitostmi — vše v CZK."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportMenu cls="all" periods={exportPeriods(exportDates)} />
             <AutoSync />
             <PrivacyToggle />
           </div>

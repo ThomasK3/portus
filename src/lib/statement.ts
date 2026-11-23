@@ -30,9 +30,13 @@ export const STATEMENT_CLASSES = {
   metals: { label: "Drahé kovy", field: "metals_value_czk", slug: "kovy" },
   fingood: { label: "Fingood", field: "fingood_value_czk", slug: "fingood" },
   realEstate: { label: "Nemovitosti", field: "real_estate_value_czk", slug: "nemovitosti" },
+  all: { label: "Celé portfolio", field: "total_value_czk", slug: "portfolio" },
 } as const satisfies Record<string, { label: string; field: keyof PortfolioSnapshot; slug: string }>;
 
 export type StatementClass = keyof typeof STATEMENT_CLASSES;
+/** A single asset class; "all" is composed from these. */
+type AssetClass = Exclude<StatementClass, "all">;
+const ASSET_CLASSES: AssetClass[] = ["t212", "crypto", "metals", "fingood", "realEstate"];
 
 export function isStatementClass(s: string): s is StatementClass {
   return Object.hasOwn(STATEMENT_CLASSES, s);
@@ -115,6 +119,7 @@ const classTrades = (cls: "t212" | "crypto", trades: Trade[]) =>
 
 /** Dates that carry information for a class: non-zero snapshots + its own activity. */
 function classDates(cls: StatementClass, data: StatementData): string[] {
+  if (cls === "all") return ASSET_CLASSES.flatMap((c) => classDates(c, data));
   const field = STATEMENT_CLASSES[cls].field;
   const dates = data.snapshots.filter((s) => Number(s[field] ?? 0) > 0).map((s) => s.taken_at);
   switch (cls) {
@@ -391,7 +396,7 @@ function realEstateSection(title: string, items: RealEstate[]): StatementSection
 
 // --- Current snapshot -------------------------------------------------------
 
-function buildCurrent(cls: StatementClass, data: StatementData, asOf: Date): Omit<Statement, "cls" | "classLabel" | "period" | "periodLabel" | "asOf"> {
+function buildCurrent(cls: AssetClass, data: StatementData, asOf: Date): Omit<Statement, "cls" | "classLabel" | "period" | "periodLabel" | "asOf"> {
   const notes: string[] = [];
   switch (cls) {
     case "t212": {
@@ -487,7 +492,7 @@ function buildCurrent(cls: StatementClass, data: StatementData, asOf: Date): Omi
 
 // --- Monthly ----------------------------------------------------------------
 
-function buildMonth(cls: StatementClass, month: string, data: StatementData, now: Date) {
+function buildMonth(cls: AssetClass, month: string, data: StatementData, now: Date) {
   const monthStart = `${month}-01`;
   const monthEnd = lastDayOf(month);
   const asOfDay = monthEnd < isoDay(now) ? monthEnd : isoDay(now);
@@ -597,9 +602,113 @@ function buildMonth(cls: StatementClass, month: string, data: StatementData, now
   return { stats, sections, notes, asOfDay };
 }
 
+// --- Whole portfolio --------------------------------------------------------
+
+const statValue = (s: Statement, label: string): number | null => {
+  const v = s.stats.find((st) => st.label === label)?.value;
+  return typeof v === "number" ? v : null;
+};
+const sum = (xs: (number | null)[]) => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
+
+// Whole-portfolio statement: an overview across classes, then every class's own
+// sections (prefixed with the class name). Classes with no value and no records
+// are left out so the export isn't padded with empty tables.
+function buildAll(period: string, data: StatementData): Omit<Statement, "cls" | "classLabel" | "period" | "periodLabel"> {
+  const subs = ASSET_CLASSES.map((c) => buildStatement(c, period, data));
+  const notes = [...new Set(subs.flatMap((s) => s.notes.map((n) => `${s.classLabel}: ${n}`)))];
+  const sections: StatementSection[] = [];
+  let stats: StatementStat[];
+
+  if (period === "now") {
+    const t = data.totals;
+    const values: Record<AssetClass, number> = {
+      t212: t.t212ValueCzk,
+      crypto: t.cryptoValueCzk,
+      metals: t.metalsValueCzk,
+      fingood: t.fingoodValueCzk,
+      realEstate: t.realEstateValueCzk,
+    };
+    const total = t.totalInvestmentsCzk;
+    stats = [
+      { label: "Celková hodnota", value: total, kind: "money" },
+      ...ASSET_CLASSES.map((c): StatementStat => ({ label: STATEMENT_CLASSES[c].label, value: values[c], kind: "money" })),
+      { label: "Nerealizovaný zisk (akcie)", value: t.t212Ppl, kind: "money" },
+    ];
+    sections.push({
+      title: "Alokace",
+      columns: [
+        { label: "Třída", kind: "text" },
+        { label: "Hodnota (CZK)", kind: "money" },
+        { label: "Podíl (%)", kind: "pct" },
+      ],
+      rows: [
+        ...ASSET_CLASSES.map((c) => [STATEMENT_CLASSES[c].label, values[c], total > 0 ? (values[c] / total) * 100 : null]),
+        ["Celkem", total, total > 0 ? 100 : null],
+      ],
+    });
+  } else {
+    const start = subs.map((s) => statValue(s, "Hodnota na začátku"));
+    const end = subs.map((s) => statValue(s, "Hodnota na konci"));
+    const invested = subs.map((s) => statValue(s, "Nový kapitál"));
+    const hasEnd = end.some((v) => v !== null);
+    const startTotal = sum(start);
+    const endTotal = hasEnd ? sum(end) : null;
+    const change = endTotal !== null ? endTotal - startTotal : null;
+    const investedTotal = sum(invested);
+    const income = sum(
+      subs.flatMap((s) => [
+        statValue(s, "Dividendy v měsíci"),
+        statValue(s, "Úrok v měsíci"),
+        statValue(s, "Čistý příjem v měsíci"),
+      ]),
+    );
+    stats = [
+      { label: "Hodnota na začátku", value: startTotal, kind: "money" },
+      { label: "Hodnota na konci", value: endTotal, kind: "money" },
+      { label: "Změna", value: change, kind: "money" },
+      { label: "Změna (%)", value: change !== null && startTotal > 0 ? (change / startTotal) * 100 : null, kind: "pct" },
+      { label: "Nový kapitál", value: investedTotal, kind: "money" },
+      { label: "Tržní změna", value: change !== null ? change - investedTotal : null, kind: "money" },
+      { label: "Příjmy v měsíci", value: income, kind: "money" },
+    ];
+    const row = (label: string, s: number | null, e: number | null, inv: number | null): Cell[] => {
+      const ch = e !== null && s !== null ? e - s : null;
+      return [label, s, e, ch, ch !== null && s ? (ch / s) * 100 : null, inv, ch !== null ? ch - (inv ?? 0) : null];
+    };
+    sections.push({
+      title: "Přehled tříd",
+      columns: [
+        { label: "Třída", kind: "text" },
+        { label: "Začátek (CZK)", kind: "money" },
+        { label: "Konec (CZK)", kind: "money" },
+        { label: "Změna (CZK)", kind: "money" },
+        { label: "Změna (%)", kind: "pct" },
+        { label: "Nový kapitál (CZK)", kind: "money" },
+        { label: "Tržní změna (CZK)", kind: "money" },
+      ],
+      rows: [
+        ...subs.map((s, i) => row(s.classLabel, start[i], end[i], invested[i])),
+        row("Celkem", startTotal, endTotal, investedTotal),
+      ],
+    });
+  }
+
+  for (const s of subs) {
+    const value = statValue(s, period === "now" ? s.stats[0].label : "Hodnota na konci") ?? 0;
+    const hasRows = s.sections.some((sec) => sec.rows.length > 0);
+    if (value === 0 && !hasRows) continue;
+    sections.push(...s.sections.map((sec) => ({ ...sec, title: `${s.classLabel} – ${sec.title}` })));
+  }
+
+  return { asOf: subs[0].asOf, stats, sections, notes };
+}
+
 export function buildStatement(cls: StatementClass, period: string, data: StatementData): Statement {
   const now = data.now ?? new Date();
   const head = { cls, classLabel: STATEMENT_CLASSES[cls].label, period };
+  if (cls === "all") {
+    return { ...head, periodLabel: period === "now" ? "Aktuální stav" : monthLabel(period), ...buildAll(period, data) };
+  }
   if (period === "now") {
     return { ...head, periodLabel: "Aktuální stav", asOf: isoDay(now), ...buildCurrent(cls, data, now) };
   }
